@@ -24,7 +24,7 @@ body:has(#modal:not(.hidden)) .generator-nowline-label{
 body:has(#modal:not(.hidden)) .generator-today-nowline,body:has(#modal:not(.hidden)) .generator-today-nowline-label{display:none!important}
 </style>
 
-<link rel="stylesheet" href="teacher-availability.css?v=20260912-r25">
+<link rel="stylesheet" href="teacher-availability.css?v=20261204-shift-undecided">
 <script src="student-attachments.js?v=20260910-r5"></script>
 <style id="school-holiday-generator-v63">.school-holiday-toggle{display:inline-flex;align-items:center;gap:4px;margin:4px 0 2px;font-size:12px;font-weight:800;color:#9f1239;cursor:pointer}.school-holiday-toggle input{accent-color:#ec4899}.school-holiday-cell{background:#fce7f3!important}.school-holiday-cell .sticky-date{color:#9d174d!important}</style>
 <style id="confirmed-date-v67">.confirmed-date-bar{display:flex;align-items:center;gap:8px;padding:8px 12px;margin:8px 0;background:#fff;border:1px solid #e2e8f0;border-radius:10px;font-size:13px;font-weight:800}.confirmed-date-bar input{padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px}.confirmed-date-status{color:#64748b;font-size:12px}</style>
@@ -292,7 +292,7 @@ body:has(#modal:not(.hidden)) .generator-today-nowline,body:has(#modal:not(.hidd
 })();
 </script>
 
-<script src="teacher-availability.js?v=20260912-r25"></script>
+<script src="teacher-availability.js?v=20261204-shift-undecided"></script>
 <script id="generator-attachment-icons-v45">
 (function(){
   async function apply(){

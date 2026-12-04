@@ -16,3 +16,4 @@
 .generator-availability-dialog .teacher-availability-note{overflow-wrap:anywhere}
 #gridWrap button.sticky-date{border:0;border-radius:5px;background:transparent;color:inherit;font-family:inherit;text-align:left;padding:4px 0}
 #gridWrap button.sticky-date:focus-visible,.generator-availability-dialog button:focus-visible{outline:3px solid #e09116;outline-offset:2px}
+.teacher-av-undecided{display:inline-flex;align-items:center;min-height:23px;padding:0 8px;border:1px solid #f2c789;border-radius:6px;background:#fffbeb;color:#8a4908;font-weight:800;font-size:12px}

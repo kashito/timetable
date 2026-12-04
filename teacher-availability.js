@@ -19,6 +19,7 @@ function wd(iso){
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function teacherList(){
+  if(window.StaffAuth?.user?.role==='teacher')return [StaffAuth.user.name];
   const set=new Set();
   document.querySelectorAll('select option').forEach(o=>{
     const sel=o.parentElement;
@@ -27,11 +28,11 @@ function teacherList(){
     if(!/teacher/i.test(id)) return;
     const v=String(o.value||o.textContent||'').trim();
     // 自由入力用の内部値や「未設定」は講師ではないので一覧に出さない
-    if(v && !/^__.*__$/.test(v) && v!=='未設定' && !/すべて|選択してください|その他（自由入力）/.test(v)) set.add(v);
+    if(v && !/^__.*__$/.test(v) && v!=='未設定' && v!=='未定' && !/すべて|選択してください|その他（自由入力）/.test(v)) set.add(v);
   });
   ngEntries.forEach(e=>{
     const v=String(e.teacher||'').trim();
-    if(v && !/^__.*__$/.test(v) && v!=='未設定') set.add(v);
+    if(v && !/^__.*__$/.test(v) && v!=='未設定' && v!=='未定') set.add(v);
   });
   return [...set].filter(Boolean).sort((a,b)=>a.localeCompare(b,'ja'));
 }
@@ -53,14 +54,17 @@ function busySlots(teacher,iso){
   return busy;
 }
 function ngSlots(teacher,iso){
-  const set=new Set(); let all=false; let notes=[];
+  const set=new Set(); let all=false,submitted=false; let notes=[];
   ngEntries.forEach(e=>{
     if(String(e.teacher||'').trim()!==teacher || normDate(e.date)!==iso) return;
+    if(!Array.isArray(e.slots)||e.slots.some(s=>!SLOT_KEYS.includes(s)))return;
+    if(!e.allDay&&!e.slots.length&&e.availabilitySubmitted!==true)return;
+    submitted=true;
     if(e.allDay) all=true;
-    (e.slots||[]).forEach(s=>set.add(String(s)));
+    e.slots.forEach(s=>set.add(s));
     if(e.note) notes.push(String(e.note));
   });
-  return {all,set,notes};
+  return {all,set,notes,submitted};
 }
 function ensurePanel(){
   let p=document.getElementById('teacherAvailabilityPanel');
@@ -94,14 +98,16 @@ function render(){
   if(!isGenerator)p.style.display='block';
   p.setAttribute('aria-busy',String(loading));
   const teachers=teacherList();
-  let html=`<div class="teacher-availability-head"><strong id="teacherAvailabilityHeading">${esc(selectedDate.replaceAll('-','/'))}（${wd(selectedDate)}） 講師OK・NG</strong><button type="button" data-close-availability ${isGenerator?'autofocus':''}>閉じる</button><span>緑＝配置可能　灰＝授業あり　赤＝NG</span></div>`;
+  let html=`<div class="teacher-availability-head"><strong id="teacherAvailabilityHeading">${esc(selectedDate.replaceAll('-','/'))}（${wd(selectedDate)}） 講師OK・NG</strong><button type="button" data-close-availability ${isGenerator?'autofocus':''}>閉じる</button><span>緑＝配置可能　灰＝授業あり　赤＝NG　未定＝シフト未入力</span></div>`;
   if(loading||loadError){html+=`<div class="teacher-availability-empty" role="status">${loading?'勤務OK・NGを読み込み中…':esc(loadError)+'　日付をクリックして開き直してください。'}</div>`;p.innerHTML=html;return;}
   if(!teachers.length){html+='<div class="teacher-availability-empty">講師が見つかりません。</div>';p.innerHTML=html;return;}
   html+='<div class="teacher-availability-list">';
   teachers.forEach(t=>{
     const ng=ngSlots(t,selectedDate); const busy=busySlots(t,selectedDate);
     html+=`<div class="teacher-availability-row" data-availability-teacher="${esc(t)}"><div class="teacher-availability-name" title="${esc(t)}">${esc(t)}</div><div class="teacher-availability-slots">`;
+    if(!ng.submitted)html+='<span class="teacher-av-undecided">未定</span>';
     SLOT_KEYS.forEach(s=>{
+      if(!ng.submitted&&!busy.has(s))return;
       const state=ng.all||ng.set.has(s)?'ng':busy.has(s)?'busy':'ok';
       const title=state==='ng'?'NG':state==='busy'?'授業あり':'OK';
       html+=`<span class="teacher-av-slot ${state}" title="${title}" aria-label="${s} ${title}">${s}</span>`;
@@ -145,5 +151,6 @@ document.addEventListener('change',e=>{
 });
 
 window.refreshTeacherAvailability=async function(){await loadNg();};
+document.addEventListener('teacher-open-slots-saved',()=>{if(selectedDate)loadNg();});
 ensurePanel(); loadNg();
 })();

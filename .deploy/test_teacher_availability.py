@@ -17,8 +17,8 @@ class TeacherAvailabilityTests(unittest.TestCase):
         self.assertIn("position:sticky", styles)
         self.assertIn("var(--workspace-nav-height,0px)", styles)
         self.assertIn("max-height:min(46vh,430px)", styles)
-        self.assertIn("teacher-availability.css?v=20260927-sticky-shift", page)
-        self.assertIn("teacher-availability.js?v=20260927-sticky-shift", page)
+        self.assertIn("teacher-availability.css?v=20261204-shift-undecided", page)
+        self.assertIn("teacher-availability.js?v=20261204-shift-undecided", page)
 
 
 if __name__ == "__main__":
