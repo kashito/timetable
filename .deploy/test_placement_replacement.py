@@ -1,0 +1,131 @@
+"""Placement replacement uses synthetic schedules, never the live site."""
+import secrets
+import shutil
+import urllib.parse
+import unittest
+import test_lesson_creation as f
+
+class PlacementTests(unittest.TestCase):
+    setUpClass=classmethod(f.LessonCreationTests.setUpClass.__func__)
+    tearDownClass=classmethod(f.LessonCreationTests.tearDownClass.__func__)
+    write=classmethod(f.LessonCreationTests.write.__func__)
+    request=classmethod(f.LessonCreationTests.request.__func__)
+    login=classmethod(f.LessonCreationTests.login.__func__)
+    client=classmethod(f.LessonCreationTests.client.__func__)
+    post=f.LessonCreationTests.post
+    read=f.LessonCreationTests.read
+    snapshot=f.LessonCreationTests.snapshot
+    prepare_group=f.LessonCreationTests.prepare_group
+    plan=f.LessonCreationTests.plan
+    lengthen=f.LessonCreationTests.lengthen
+    tearDown=f.LessonCreationTests.tearDown
+
+    def setUp(self):
+        f.LessonCreationTests.setUp(self)
+        self.write('lesson_move_archive.json',{})
+        shutil.copyfile(f.ROOT/'lesson_group_move_api.php',self.root/'lesson_group_move_api.php')
+
+    def test_single_move_replaces_exact_occurrence_with_records_archived(self):
+        origin={**f.row(4),'_追加ID':'origin'}
+        destination={**f.row(5),'_追加ID':'old'}
+        old_key=f.key(origin); key=f.key(destination)
+        self.write('added_lessons.json',[origin,destination])
+        self.write('lesson_records.json',{old_key:{'memo':'運ぶ'},key:{'memo':'残す'}})
+        self.write('class_state.json',{key:{'attendance':{'検証':'欠席'}}})
+        self.write('student_attachments.json',[{'key':key,'id':'file1'}])
+        payload=dict(action='update',sourceKey='ADD:origin',row={**destination,'_追加ID':'origin'})
+        before=self.snapshot()
+        code,j=self.post('lesson_add_api.php',payload)
+        self.assertEqual(code,409,j);self.assertTrue(j['placementConflict']);self.assertIn('検証クラス',j['error'])
+        self.assertEqual(before,self.snapshot())
+        code,j=self.post('lesson_add_api.php',dict(payload,replacePlacement=True))
+        self.assertEqual(code,409,j);self.assertEqual(before,self.snapshot())
+        code,j=self.post('lesson_add_api.php',dict(payload,replacePlacement=j['replacementToken']))
+        self.assertEqual(code,200,j);self.assertTrue(self.read('edited_lessons.json')['ADD:old']['_deleted'])
+        saved=self.read('lesson_records.json');self.assertEqual(saved[key]['memo'],'運ぶ')
+        archive=next(iter(self.read('lesson_move_archive.json')))
+        self.assertEqual(saved[archive]['memo'],'残す')
+        self.assertEqual(self.read('class_state.json')[archive]['attendance'],{'検証':'欠席'})
+        self.assertEqual(self.read('student_attachments.json')[0]['key'],archive)
+
+    def test_resize_checks_only_extension_and_requires_fresh_confirmation(self):
+        origin={**f.row(),'_追加ID':'origin'}
+        shared={**origin,'_追加ID':'shared','クラス':'元から同席','開始':'18:30','終了':'19:10'}
+        blocker={**f.row(7),'_追加ID':'blocker','クラス':'新たな重複'}
+        later={**blocker,'_追加ID':'later','クラス':'終了直後','開始':'19:30','終了':'20:00'}
+        self.write('added_lessons.json',[origin,shared,blocker,later])
+        payload=dict(sourceKey='ADD:origin',edge='end',time='19:30',expectedStart='18:30',expectedEnd='19:10')
+        before=self.snapshot();code,j=self.post('lesson_resize_api.php',payload)
+        self.assertEqual(code,409,j);self.assertIn('新たな重複',j['error']);self.assertNotIn('元から同席',j['error'])
+        self.assertNotIn('終了直後',j['error']);self.assertEqual(before,self.snapshot())
+        blocker['クラス']='決定直前に変更'
+        self.write('added_lessons.json',[origin,shared,blocker,later]);before=self.snapshot()
+        code,k=self.post('lesson_resize_api.php',dict(payload,replacePlacement=j['replacementToken']))
+        self.assertEqual(code,409,k);self.assertIn('決定直前に変更',k['error']);self.assertEqual(before,self.snapshot())
+        code,j=self.post('lesson_resize_api.php',dict(payload,replacePlacement=k['replacementToken']))
+        self.assertEqual(code,200,j);self.assertEqual(j['end'],'19:30')
+        edits=self.read('edited_lessons.json');self.assertEqual(set(edits),{'ADD:origin','ADD:blocker'})
+
+    def test_group_move_ignores_old_slot_label_when_times_only_touch(self):
+        group,rows=self.prepare_group(False)
+        blocker={**f.row(5),'_追加ID':'late','クラス':'別時間','日付':'2026-10-01','開始':'18:20','終了':'18:30'}
+        self.write('added_lessons.json',rows+[blocker])
+        p=dict(sourceKey=rows[0]['_sourceKey'],date='2026-10-01',slot='⑤',room='青')
+        code,j=self.request('lesson_group_move_api.php?'+urllib.parse.urlencode(p));self.assertEqual(code,200,j)
+        code,j=self.post('lesson_group_move_api.php',dict(p,version=j['version'],requestId=secrets.token_hex(16)))
+        self.assertEqual(code,200,j);self.assertNotIn('ADD:late',self.read('edited_lessons.json'))
+
+    def test_group_move_can_replace_and_archive_orphan_without_overwriting(self):
+        group,rows=self.prepare_group(False)
+        blocker={**f.row(4),'_追加ID':'occupied','日付':'2026-10-01'}
+        self.write('added_lessons.json',rows+[blocker])
+        self.write('class_state.json',{f.key(blocker):{'attendance':{'別の生徒':'出席'}},f.key({**rows[1],'日付':'2026-10-01'}):{'ready':False,'invitedStudents':[]}})
+        p=dict(sourceKey=rows[0]['_sourceKey'],date='2026-10-01',slot='⑤',room='青')
+        code,j=self.request('lesson_group_move_api.php?'+urllib.parse.urlencode(p));self.assertEqual(code,200,j)
+        p.update(version=j['version'],requestId=secrets.token_hex(16))
+        before=self.snapshot();code,j=self.post('lesson_group_move_api.php',p)
+        self.assertEqual(code,409,j);self.assertEqual(before,self.snapshot())
+        code,j=self.post('lesson_group_move_api.php',dict(p,replacePlacement=j['replacementToken']))
+        self.assertEqual(code,200,j);self.assertEqual(j['group']['date'],p['date'])
+        self.assertTrue(self.read('edited_lessons.json')['ADD:occupied']['_deleted'])
+        self.assertTrue(any(r.get('attendance') for r in self.read('class_state.json').values()))
+
+    def test_lengthen_replaces_different_lesson_but_preserves_its_records(self):
+        group,rows=self.prepare_group(False)
+        blocker={**f.row(6),'_追加ID':'occupied','クラス':'別授業'}
+        self.write('added_lessons.json',rows+[blocker])
+        records=self.read('lesson_records.json');records[f.key(blocker)]={'memo':'別授業を残す'};self.write('lesson_records.json',records)
+        code,plan=self.plan(group);self.assertEqual(code,200,plan)
+        before=self.snapshot();code,j=self.lengthen(group,plan)
+        self.assertEqual(code,409,j);self.assertTrue(j['placementConflict']);self.assertEqual(before,self.snapshot())
+        code,j=self.lengthen(group,plan,replacePlacement=j['replacementToken'])
+        self.assertEqual(code,200,j);self.assertEqual(j['group']['slots'],'⑤⑥⑦')
+        self.assertEqual(self.read('lesson_records.json')[f.key(blocker)]['memo'],'別授業を残す')
+        self.assertTrue(self.read('edited_lessons.json')['ADD:occupied']['_deleted'])
+
+    def test_lengthen_replaces_same_key_if_other_room_and_keeps_records_separate(self):
+        group,rows=self.prepare_group(False)
+        blocker={**f.row(6),'_追加ID':'same','教室':'黄'}
+        self.write('added_lessons.json',rows+[blocker])
+        self.write('class_state.json',{f.key(blocker):{'publicNote':'旧連絡','attendance':{'別':'出席'}}})
+        self.write('student_attachments.json',[{'key':f.key(blocker),'id':'old'}])
+        code,plan=self.plan(group);self.assertEqual(code,200,plan);self.assertEqual(plan['mode'],'replace')
+        before=self.snapshot();code,j=self.lengthen(group,plan)
+        self.assertEqual(code,409,j);self.assertIn('黄',j['error']);self.assertEqual(before,self.snapshot())
+        code,j=self.lengthen(group,plan,replacePlacement=j['replacementToken'])
+        self.assertEqual(code,200,j);self.assertEqual(j['group']['slots'],'⑤⑥⑦')
+        archive=next(iter(self.read('lesson_move_archive.json')))
+        states=self.read('class_state.json');self.assertEqual(states[archive]['publicNote'],'旧連絡')
+        self.assertEqual(states[f.key(blocker)]['attendance'],[])
+        self.assertEqual(self.read('student_attachments.json')[0]['key'],archive)
+
+    def test_lengthen_never_partially_deletes_another_linked_class(self):
+        group,rows=self.prepare_group(False)
+        other=[{**f.row(i),'_追加ID':'other-'+str(i),'クラス':'別連結'} for i in (6,7)]
+        group2={**group,'id':'b'*24,'key':'GROUP:'+'b'*24,'sources':['ADD:other-6','ADD:other-7'],'snapshot':other}
+        self.write('lesson_groups.json',{group['id']:group,group2['id']:group2})
+        self.write('added_lessons.json',rows+other)
+        code,plan=self.plan(group);self.assertEqual(code,200,plan)
+        before=self.snapshot();code,j=self.lengthen(group,plan)
+        self.assertEqual(code,409,j);self.assertIn('連結中',j['error']);self.assertNotIn('replacementToken',j)
+        self.assertEqual(before,self.snapshot())

@@ -20,3 +20,75 @@ function guardRoomSharing($row,$source,$in){
  }
  if($clashes)policyConflict('roomConflict',$date.' '.$room.'教室には「'.implode('」「',array_unique($clashes)).'」があります。同じ教室で同時に指導する予定として配置しますか？');
 }
+
+
+// Use actual times, not equal slot labels, whenever both intervals are known.
+function placementOverlap($a,$b){
+ $bounds=function($r){
+  $out=[];foreach(['開始','終了'] as $f){
+   $v=groupRowTime($r,$f);
+   if(!preg_match('/^(\d{1,2}):([0-5][0-9])$/D',$v,$m)||(int)$m[1]>23)return null;
+   $out[]=(int)$m[1]*60+(int)$m[2];
+  }
+  return $out[0]<$out[1]?$out:null;
+ };
+ $x=$bounds($a);$y=$bounds($b);
+ return $x&&$y ? $x[0]<$y[1]&&$y[0]<$x[1] : ($a['時間番号']??'')===($b['時間番号']??'');
+}
+function placementLocation($r){return [str_replace('/','-',trim((string)($r['日付']??''))),trim((string)($r['教室']??''))];}
+function placementGeometry($r){return array_merge(placementLocation($r),[groupRowTime($r,'開始'),groupRowTime($r,'終了')]);}
+// Confirmation is bound to the current blocker rows, proposed destination and action.
+function placementBlockers($rows,$all,$excluded,$in,$operation,$exact=true,$checkRoom=true){
+ $own=array_fill_keys($excluded,true);$hits=[];$exactKeys=[];$sourceRows=[];
+ foreach($all as $r)if(isset($own[$r['_sourceKey']??'']))$sourceRows[$r['_sourceKey']]=$r;
+ ksort($sourceRows);
+ foreach($rows as $r){
+  [$date,$room]=placementLocation($r);$dest=policyKey($r);
+  foreach($all as $other){
+   $id=$other['_sourceKey']??'';if($id===''||isset($own[$id])||!empty($other['日区分']))continue;
+   [$otherDate,$otherRoom]=placementLocation($other);
+   if($date!==$otherDate)continue;
+   $same=$exact&&policyKey($other)===$dest;
+   if(!$same&&!($checkRoom&&$room!==''&&$room!=='PC'&&$otherRoom===$room&&placementOverlap($r,$other)))continue;
+   $hits[$id]=$other;if($same)$exactKeys[$dest]=true;
+  }
+ }
+ if(!$hits)return [[],[]];
+ ksort($hits);
+ $fixed=readJsonStrict(__DIR__.'/data/lesson_fixed.json');$labels=[];$linked=false;$flags=[];
+ foreach($hits as $id=>$r){
+  $group=groupForSource($id);$linked=$linked||$group!==null;$isFixed=!empty($fixed[canonicalLessonKey(policyKey($r))]['fixed']);$flags[$id]=[$group['id']??null,$isFixed];
+  $labels[]=implode(' ',array_filter([placementLocation($r)[0],$r['時間番号']??'',groupRowTime($r,'開始').'〜'.groupRowTime($r,'終了'),$r['クラス']??'授業',$r['教室']??'',$r['担当講師']??'',$group?'（連結中）':'',$isFixed?'（確定済み）':'']));
+ }
+ $list=implode("\n",$labels);
+ if($linked)staffFail("次の予定が重なっています。\n".$list."\n連結中の予定は一部を削除できません。連結詳細で解除してからやり直してください。",409);
+ $token=hash('sha256',json_encode([$operation,$excluded,$sourceRows,$rows,$hits,$flags],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
+ $provided=$in['replacePlacement']??null;
+ if(!is_string($provided)||!hash_equals($token,$provided)){
+  http_response_code(409);
+  echo json_encode(['ok'=>false,'placementConflict'=>true,'replacementToken'=>$token,'error'=>"次の予定が重なっています。\n".$list."\nこの予定を時間割から削除して、変更を保存しますか？ カルテ・出欠・資料は保管します。"],JSON_UNESCAPED_UNICODE);exit;
+ }
+ return [$hits,$exactKeys];
+}
+function placementMarkRemoved($edits,$hits){
+ foreach($hits as $id=>$r){
+  $edits[$id]=['_deleted'=>true,'_削除日時'=>date('c')];
+ }
+ return $edits;
+}
+// Keep old occurrence data separate when its key will be reused by another lesson.
+function placementArchiveKey($key,&$maps,&$files,&$aliases,&$log,$actor){
+ $associated=[];foreach($maps as $name=>$map)if(isset($map[$key]))$associated[$name]=$map[$key];
+ $attached=[];foreach($files as $i=>$f)if(canonicalLessonKey($f['key']??'')===$key)$attached[$i]=$f;
+ if($attached)$associated['student_attachments.json']=array_values($attached);
+ if(!$associated)return false;
+ $archive='ARCHIVE:'.bin2hex(random_bytes(12));
+ $log[$archive]=['fromKey'=>$key,'at'=>date('c'),'by'=>$actor,'records'=>$associated];
+ foreach($maps as $name=>&$map)if(isset($map[$key])){
+  $map[$archive]=$map[$key];unset($map[$key]);
+  if($name==='lesson_records.json')$map[$archive]=array_replace($map[$archive],['eventKey'=>$archive,'archivedFrom'=>$key]);
+ }unset($map);
+ foreach($attached as $i=>$f)$files[$i]['key']=$archive;
+ foreach($aliases as $a=>$value)if(canonicalLessonKey($a)===$key)$aliases[$a]=$archive;
+ return true;
+}

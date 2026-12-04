@@ -37,7 +37,7 @@ function safeDataTransaction($changes){
   }
   return true;
 }
-function saveLessonMove($oldRow,$newRow,$edits,$input=[]){
+function saveLessonMove($oldRow,$newRow,$edits,$input=[],$replacement=[],$replacementKeys=[]){
   $dir=__DIR__.'/data';$old=canonicalLessonKey(occurrenceKeyForRow($oldRow));$next=occurrenceKeyForRow($newRow);
   $changes=[$dir.'/edited_lessons.json'=>$edits];
   if($old===$next){
@@ -48,7 +48,8 @@ function saveLessonMove($oldRow,$newRow,$edits,$input=[]){
   $aliases=readJsonStrict($dir.'/lesson_key_aliases.json');
   $resolve=function($key)use($aliases){$seen=[];while(isset($aliases[$key])&&!isset($seen[$key])){$seen[$key]=true;$key=$aliases[$key];}return $key;};
   $returning=$resolve($next)===$old;
-  foreach(policyRows() as $other)if(($other['_sourceKey']??'')!==($newRow['_sourceKey']??'')&&policyKey($other)===$next)staffFail('移動先に同じ日時・クラス・講師の授業があります。一覧の絞り込みを解除して確認してください。',409);
+  if(!$returning&&$resolve($next)!==$next)staffFail('移動先の記録が別の日時に移動した授業とつながっています。元の授業の履歴を確認してください。',409);
+  foreach(policyRows() as $other)if(empty($other['日区分'])&&!isset($replacement[$other['_sourceKey']??''])&&($other['_sourceKey']??'')!==($newRow['_sourceKey']??'')&&policyKey($other)===$next)staffFail('移動先に同じ日時・クラス・講師の授業があります。一覧の絞り込みを解除して確認してください。',409);
   $names=['lesson_records.json','class_state.json','room_overrides.json','lesson_fixed.json'];$archive=[];
   if(!$returning)foreach($names as $name){$values=readJsonStrict($dir.'/'.$name);if(isset($values[$next]))$archive[$name]=$values[$next];}
   $historical=$resolve($next)===$next;
@@ -56,7 +57,7 @@ function saveLessonMove($oldRow,$newRow,$edits,$input=[]){
   if(!$returning&&$historical){$attached=array_values(array_filter($files,function($f)use($resolve,$next){return $resolve($f['key']??'')===$next;}));if($attached)$archive['student_attachments.json']=$attached;}
   $record=$archive['lesson_records.json']??[];$state=$archive['class_state.json']??[];
   $meaningful=trim((string)($record['memo']??''))!==''||trim((string)($record['homework']??''))!==''||!empty($record['replies'])||!empty($state['attendance'])||trim((string)($state['publicNote']??''))!==''||!empty($archive['student_attachments.json']);
-  if($archive&&$historical&&$meaningful&&empty($input['archiveDestination']))policyConflict('recordConflict','移動先の枠は空いていますが、以前のカルテ・出席・連絡が残っています。以前の記録を別に保管して、この授業を移動しますか？');
+  if($archive&&$historical&&$meaningful&&empty($input['archiveDestination'])&&!isset($replacementKeys[$next]))policyConflict('recordConflict','移動先の枠は空いていますが、以前のカルテ・出席・連絡が残っています。以前の記録を別に保管して、この授業を移動しますか？');
   $archiveKey='ARCHIVE:'.bin2hex(random_bytes(12));
   if($archive){$log=readJsonStrict($dir.'/lesson_move_archive.json');$log[$archiveKey]=['fromKey'=>$next,'at'=>date('c'),'by'=>staffCurrent()['name']??'','records'=>$archive];$changes[$dir.'/lesson_move_archive.json']=$log;}
 

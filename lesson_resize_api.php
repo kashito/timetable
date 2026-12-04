@@ -51,10 +51,15 @@ if(empty($in['overrideFixed']))foreach($members as $row){$key=canonicalLessonKey
 
 $updated=$boundary;$updated[$edge==='start'?'開始':'終了']=$format($targetMinutes);$updated['_sourceKey']=$boundary['_sourceKey'];
 $isExtension=$edge==='start'?$targetMinutes<$boundaryStart:$targetMinutes>$boundaryEnd;
-if($isExtension)guardRoomSharing($updated,$boundary['_sourceKey'],$in);
+$replacement=[];
+if($isExtension){
+ $extension=$updated;
+ if($edge==='start')$extension['終了']=$format($boundaryStart);else $extension['開始']=$format($boundaryEnd);
+ [$replacement]=placementBlockers([$extension],$all,array_column($members,'_sourceKey'),$in,'resize',false);
+}
 $members[$boundaryIndex]=$updated;
 
-$edits=readJsonStrict($dir.'/edited_lessons.json');$saved=$updated;$saved['_編集日時']=date('c');$edits[$boundary['_sourceKey']]=$saved;
+$edits=placementMarkRemoved(readJsonStrict($dir.'/edited_lessons.json'),$replacement);$saved=$updated;$saved['_編集日時']=date('c');$edits[$boundary['_sourceKey']]=$saved;
 $changes=[$dir.'/edited_lessons.json'=>$edits];
 if($group){
  $groups=lessonGroups();$group['snapshot']=$members;

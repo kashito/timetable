@@ -375,8 +375,8 @@ class LessonCreationTests(unittest.TestCase):
         self.assertEqual(self.read('added_lessons.json'),before_rows);saved_group=self.read('lesson_groups.json')[g['id']]
         self.assertEqual(saved_group['sources'],g['sources']);self.assertEqual((saved_group['snapshot'][0]['開始'],saved_group['snapshot'][1]['終了']),('16:55','18:15'))
         extension=dict(sourceKey=rows[0]['_sourceKey'],edge='end',time='19:10',expectedStart='16:55',expectedEnd='18:15')
-        before=self.snapshot();code,j=self.post('lesson_resize_api.php',extension);self.assertEqual(code,409,j);self.assertTrue(j['roomConflict']);self.assertEqual(before,self.snapshot())
-        extension['overrideRoom']=True;code,j=self.post('lesson_resize_api.php',extension)
+        before=self.snapshot();code,j=self.post('lesson_resize_api.php',extension);self.assertEqual(code,409,j);self.assertTrue(j['placementConflict']);self.assertEqual(before,self.snapshot())
+        extension['replacePlacement']=j['replacementToken'];code,j=self.post('lesson_resize_api.php',extension)
         self.assertEqual(code,200,j);self.assertEqual(self.read('edited_lessons.json')[rows[1]['_sourceKey']]['終了'],'19:10');self.assertEqual(j['group']['slots'],'⑤⑥')
 
         for name,original in protected.items():self.assertEqual((self.root/'data'/name).read_bytes(),original,name)

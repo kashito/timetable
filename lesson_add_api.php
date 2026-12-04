@@ -122,6 +122,7 @@ foreach(['日付','クラス','種別','時間番号'] as $required){
 }
 
 $sourceKey=trim((string)($in['sourceKey']??''));
+$replacement=[];$replacementKeys=[];
 $receipt=null;
 if($action==='add'&&isset($in['requestId'])){
  $receipt=saveRequestKey($in['requestId'],$saveActor);
@@ -136,7 +137,11 @@ if($action==='add'&&isset($in['requestId'])){
 if($action==='update'){
  require_once __DIR__.'/lesson_links.php';$original=lessonBySource($sourceKey);
  if(isset($in['sourceVersion'])){$snapshot=$original;if($snapshot)$snapshot['_sourceKey']=$sourceKey;if(!$snapshot||!is_string($in['sourceVersion'])||!hash_equals(hash('sha256',json_encode($snapshot,JSON_UNESCAPED_UNICODE)),$in['sourceVersion']))staffFail('元の授業が変更されました。再読み込みして確認してください。',409);}
- if($original&&scheduleFieldsChanged($original,$row)){guardGroupedSource($sourceKey);guardFixedLesson(policyKey($original),$in);guardRoomSharing($row,$sourceKey,$in);}
+ if($original&&scheduleFieldsChanged($original,$row)){
+  guardGroupedSource($sourceKey);guardFixedLesson(policyKey($original),$in);
+  $geometry=placementGeometry($original)!==placementGeometry($row);
+  if($geometry||policyKey($original)!==policyKey($row))[$replacement,$replacementKeys]=placementBlockers([$row],policyRows(),[$sourceKey],$in,'single-move',true,$geometry);
+ }
 }elseif($action==='add')guardRoomSharing($row,'',$in);
 $overrideNg=!empty($in['overrideNg']);
 if(!$overrideNg && ($conflict=teacherNgConflict($ngFile,$row))){
@@ -188,8 +193,9 @@ if($action==='update'){
   $row['_sourceKey']=$sourceKey;
   $row['_編集日時']=date('c');
   $edits[$sourceKey]=$row;
+  $edits=placementMarkRemoved($edits,$replacement);
 
-  if(!saveLessonMove($oldRow,$row,$edits,$in)){
+  if(!saveLessonMove($oldRow,$row,$edits,$in,$replacement,$replacementKeys)){
     http_response_code(500);
     echo json_encode(['ok'=>false,'error'=>'授業編集を保存できません'],JSON_UNESCAPED_UNICODE);
     exit;

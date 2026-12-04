@@ -28,5 +28,5 @@ test('both administrator calendars load and bind edge resizing',()=>{
 
 test('resize endpoint keeps policy checks and atomic writes',()=>{
   const php=fs.readFileSync(path.join(root,'lesson_resize_api.php'),'utf8');
-  assert.match(php,/staffRequire\(true\)/);assert.match(php,/fixedConflict/);assert.match(php,/guardRoomSharing/);assert.match(php,/safeDataTransaction/);assert.match(php,/resizeHistory/);
+  assert.match(php,/staffRequire\(true\)/);assert.match(php,/fixedConflict/);assert.match(php,/placementBlockers/);assert.match(php,/safeDataTransaction/);assert.match(php,/resizeHistory/);
 });

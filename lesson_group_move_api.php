@@ -49,16 +49,31 @@ if(!$scheduleChanged){
  echo json_encode(['ok'=>true,'group'=>groupSummary($g,$updated)],JSON_UNESCAPED_UNICODE);exit;
 }
 $names=['lesson_records.json','class_state.json','room_overrides.json','lesson_fixed.json'];$maps=[];foreach($names as $n)$maps[$n]=readJsonStrict($dir.'/'.$n);
-$aliases=readJsonStrict($dir.'/lesson_key_aliases.json');$files=readJsonStrict($dir.'/student_attachments.json');$resolve=function($key)use($aliases){$seen=[];while(isset($aliases[$key])&&!isset($seen[$key])){$seen[$key]=true;$key=$aliases[$key];}return $key;};
-$mapping=array_combine($keys,$nextKeys);$ownSources=array_flip($g['sources']);$foreign=array_filter($all,fn($r)=>!isset($ownSources[$r['_sourceKey']])&&empty($r['日区分']));
-foreach($moved as $i=>$r){$next=$nextKeys[$i];$returning=isset($mapping[$resolve($next)]);
- foreach($foreign as $other)if(policyKey($other)===$next||canonicalLessonKey(policyKey($other))===$resolve($next))staffFail('移動先に同じ授業があります。既存の授業を確認してください。移動は行っていません。',409);
- if(!$returning){foreach($maps as $map)if(isset($map[$next])||isset($map[$resolve($next)]))staffFail('移動先に保存済みの記録があります。記録を保護するため移動していません。',409);foreach($files as $f)if($resolve($f['key']??'')===$resolve($next))staffFail('移動先に保存済みの資料があります。移動していません。',409);if(isset($aliases[$next]))staffFail('移動先に別の授業の履歴があります。移動していません。',409);}
+$aliases=readJsonStrict($dir.'/lesson_key_aliases.json');$files=readJsonStrict($dir.'/student_attachments.json');$resolve=function($key)use(&$aliases){$seen=[];while(isset($aliases[$key])&&!isset($seen[$key])){$seen[$key]=true;$key=$aliases[$key];}return $key;};
+$mapping=array_combine($keys,$nextKeys);$ownSources=array_flip($g['sources']);
+[$replacement,$replacementKeys]=placementBlockers($moved,$all,$g['sources'],$in,'group-move',true,$delta!==0||$date!==placementLocation($anchor)[0]||$room!==placementLocation($anchor)[1]);
+$foreign=array_filter($all,fn($r)=>!isset($ownSources[$r['_sourceKey']])&&!isset($replacement[$r['_sourceKey']])&&empty($r['日区分']));
+$archiveKeys=[];$historical=[];
+foreach($nextKeys as $next){
+ $canonical=$resolve($next);
+ foreach($foreign as $other)if(policyKey($other)===$next||$resolve(policyKey($other))===$canonical)staffFail('移動先の記録が別の授業とつながっています。授業の履歴を確認してください。',409);
+ if(isset($mapping[$canonical]))continue;
+ if($canonical!==$next)staffFail('移動先の記録が別の日時に移動した授業とつながっています。元の授業の履歴を確認してください。',409);
+ $archiveKeys[]=$next;
+ if(isset($replacementKeys[$next]))continue;
+ $state=$maps['class_state.json'][$next]??[];
+ $otherState=array_diff_key($state,array_flip(['updatedAt','updatedBy','ready','attendance','publicNote','invitedStudents']));
+ $meaningful=!empty($maps['lesson_records.json'][$next])||!empty($maps['room_overrides.json'][$next])||!empty($maps['lesson_fixed.json'][$next]['fixed'])||!empty($state['ready'])||!empty($state['attendance'])||trim((string)($state['publicNote']??''))!==''||!empty($state['invitedStudents'])||!empty($otherState);
+ foreach($files as $f)if($resolve($f['key']??'')===$next){$meaningful=true;break;}
+ if($meaningful)$historical[]=$moved[array_search($next,$nextKeys,true)]['時間番号'];
 }
+if($historical&&empty($in['archiveDestination']))policyConflict('recordConflict','移動先の '.implode('・',$historical).' に以前の記録が残っています。記録を別に保管して移動しますか？');
+$log=null;$archived=false;
+foreach($archiveKeys as $key){if($log===null)$log=readJsonStrict($dir.'/lesson_move_archive.json');if(placementArchiveKey($key,$maps,$files,$aliases,$log,$actor['name']))$archived=true;}
 if(empty($in['overrideFixed']))foreach($keys as $key)if(!empty($maps['lesson_fixed.json'][$key]['fixed']))policyConflict('fixedConflict','連結した授業に「確定」済みのコマがあります。全'.count($members).'コマを連結したまま移動しますか？');
-if($room!==''&&$room!=='PC'&&empty($in['overrideRoom']))foreach($moved as $r)foreach($foreign as $other)if(str_replace('/','-',$other['日付']??'')===$date&&($other['教室']??'')===$room&&(($other['時間番号']??'')===$r['時間番号']||(($other['開始']??'')<$r['終了']&&($other['終了']??'')>$r['開始'])))policyConflict('roomConflict',$date.' '.$room.'教室に別の授業があります。同じ教室で指導する予定として、連結全体を移動しますか？');
 if(empty($in['overrideNg']))foreach(readJsonStrict($dir.'/teacher_ng.json') as $ng)foreach($moved as $r)if(($ng['teacher']??'')===$r['担当講師']&&str_replace('/','-',$ng['date']??'')===$date&&(!empty($ng['allDay'])||in_array($r['時間番号'],$ng['slots']??[],true)))policyConflict('ngConflict',$r['担当講師'].'先生は '.$date.' '.$r['時間番号'].' がNG登録されています。連結全体を移動しますか？');
-$changes=[];$edits=readJsonStrict($dir.'/edited_lessons.json');foreach($moved as $r)$edits[$r['_sourceKey']]=$r;$changes[$dir.'/edited_lessons.json']=$edits;
+$changes=[];if($archived)$changes[$dir.'/lesson_move_archive.json']=$log;
+$edits=placementMarkRemoved(readJsonStrict($dir.'/edited_lessons.json'),$replacement);foreach($moved as $r)$edits[$r['_sourceKey']]=$r;$changes[$dir.'/edited_lessons.json']=$edits;
 // Build all destinations from the original maps before replacing any overlapping member key.
 foreach($maps as $name=>$before){$after=$before;foreach($keys as $key)unset($after[$key]);foreach($members as $i=>$old){$key=$keys[$i];$next=$nextKeys[$i];if(!isset($before[$key]))continue;$value=$before[$key];$r=$moved[$i];if($name==='room_overrides.json')$value['room']=$room;if($name==='lesson_records.json')$value=array_replace($value,['eventKey'=>$next,'date'=>$date,'slot'=>$r['時間番号'],'className'=>$r['クラス'],'teacher'=>$r['担当講師'],'room'=>$room]);$after[$next]=$value;}$changes[$dir.'/'.$name]=$after;}
 $common=$changes[$dir.'/lesson_records.json'][$g['key']]??null;if($common)$changes[$dir.'/lesson_records.json'][$g['key']]=array_replace($common,['date'=>$date,'slot'=>implode('',array_column($moved,'時間番号')),'room'=>$room,'teacher'=>$teacher]);

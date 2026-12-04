@@ -50,25 +50,24 @@ $newKey=policyKey($new);$canonical=canonicalLessonKey($newKey);
 $state=readJsonStrict($dir.'/class_state.json');$fixed=readJsonStrict($dir.'/lesson_fixed.json');
 $rooms=readJsonStrict($dir.'/room_overrides.json');$files=readJsonStrict($dir.'/student_attachments.json');
 $matches=array_values(array_filter($all,fn($r)=>empty($r['日区分'])&&policyKey($r)===$newKey));
-if(count($matches)>1)staffFail('次の'.$slots[$next].'に同じ授業が複数あります。どのコマを使うか確認できないため、延長していません。',409);
-$existing=count($matches)===1;$recover=false;$mode=$existing?'join':'create';
+$existing=count($matches)===1&&lgCompatible($last,$matches[0])&&!groupForSource($matches[0]['_sourceKey']);
+$replaceSame=!$existing&&!empty($matches);
+$recover=false;$mode=$existing?'join':($replaceSame?'replace':'create');
 if($existing){
  $new=$matches[0];
- if(!lgCompatible($last,$new))staffFail('次の'.$slots[$next].'に同じ授業がありますが、教室などの設定が異なります。次のコマの設定を確認してください。',409);
- if(groupForSource($new['_sourceKey']))staffFail('次の'.$slots[$next].'は別の連結授業に含まれています。連結の範囲を確認してください。',409);
  if(in_array($canonical,$memberKeys,true))staffFail('次のコマの記録が現在の連結授業と重なっています。記録を保護するため延長していません。',409);
  foreach($all as $other)if(empty($other['日区分'])&&$other['_sourceKey']!==$new['_sourceKey']&&canonicalLessonKey(policyKey($other))===$canonical)staffFail('次のコマの記録が別の授業と重なっています。記録を保護するため延長していません。',409);
  $newKey=$canonical;
 }else{
- foreach($all as $r)if(empty($r['日区分'])&&canonicalLessonKey(policyKey($r))===$canonical)staffFail('次のコマに別の授業の履歴があります。記録を保護するため延長していません。',409);
+ foreach($all as $r)if(empty($r['日区分'])&&(!$replaceSame||policyKey($r)!==$newKey)&&canonicalLessonKey(policyKey($r))===$canonical)staffFail('次のコマに別の授業の履歴があります。記録を保護するため延長していません。',409);
  if($canonical!==$newKey)staffFail('次のコマに以前の授業の履歴があります。記録を保護するため延長していません。',409);
  // Deleting a lesson deliberately leaves its records intact. Reuse the exact
  // same occurrence without resetting attendance, notes, preparation or files.
- foreach([$records,$state,$fixed,$rooms] as $map)if(isset($map[$newKey]))$recover=true;
- foreach($files as $f)if(canonicalLessonKey($f['key']??'')===$newKey)$recover=true;
- if(isset($rooms[$newKey]['room'])&&$rooms[$newKey]['room']!==($new['教室']??''))staffFail('以前のコマの教室設定が異なります。記録を保護するため、教室を確認してから延長してください。',409);
- $mode=$recover?'recover':'create';
- $new['備考']=(string)($state[$newKey]['publicNote']??$state[$memberKeys[count($memberKeys)-1]]['publicNote']??$last['備考']??'');
+ if(!$replaceSame)foreach([$records,$state,$fixed,$rooms] as $map)if(isset($map[$newKey]))$recover=true;
+ if(!$replaceSame)foreach($files as $f)if(canonicalLessonKey($f['key']??'')===$newKey)$recover=true;
+ if(!$replaceSame&&isset($rooms[$newKey]['room'])&&$rooms[$newKey]['room']!==($new['教室']??''))staffFail('以前のコマの教室設定が異なります。記録を保護するため、教室を確認してから延長してください。',409);
+ $mode=$replaceSame?'replace':($recover?'recover':'create');
+ $new['備考']=(string)((!$replaceSame?($state[$newKey]['publicNote']??null):null)??$state[$memberKeys[count($memberKeys)-1]]['publicNote']??$last['備考']??'');
 }
 $validTime=fn($s)=>is_string($s)&&preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$s);
 $lastEnd=trim((string)($last['終了']??''));
@@ -84,9 +83,19 @@ if($method==='GET'){
 }
 $fixedKeys=($existing||$recover)?array_merge($memberKeys,[$newKey]):$memberKeys;
 if(empty($in['overrideFixed']))foreach($fixedKeys as $key)if(!empty($fixed[$key]['fixed']))policyConflict('fixedConflict','確定済みのコマがあります。'.(($existing||$recover)?'以前の記録がある'.$new['時間番号'].'を連結に加えて延長しますか？ 確定状態は引き継ぎます。':'後ろに'.$new['時間番号'].'を1コマ増やしますか？ 追加するコマは未確定になります。'));
-guardRoomSharing($new,$existing?$new['_sourceKey']:'',$in);
+$own=$g['sources'];if($existing)$own[]=$new['_sourceKey'];
+[$replacement,$replacementKeys]=placementBlockers([$new],$all,$own,$in,'group-lengthen',!$existing);
 if(empty($in['overrideNg']))foreach(readJsonStrict($dir.'/teacher_ng.json') as $ng)if(($ng['teacher']??'')===($new['担当講師']??'')&&str_replace('/','-',$ng['date']??'')===$date&&(!empty($ng['allDay'])||in_array($new['時間番号'],$ng['slots']??[],true)))policyConflict('ngConflict',($new['担当講師']??'').'先生は '.$date.' '.$new['時間番号'].' がNG登録されています。それでも1コマ延長しますか？');
 $changes=[];
+if($replacement)$changes[$dir.'/edited_lessons.json']=placementMarkRemoved(readJsonStrict($dir.'/edited_lessons.json'),$replacement);
+if(isset($replacementKeys[$newKey])){
+ $maps=['lesson_records.json'=>$records,'class_state.json'=>$state,'lesson_fixed.json'=>$fixed,'room_overrides.json'=>$rooms];
+ $aliases=readJsonStrict($dir.'/lesson_key_aliases.json');$log=readJsonStrict($dir.'/lesson_move_archive.json');
+ placementArchiveKey($newKey,$maps,$files,$aliases,$log,$actor['name']);
+ $records=$maps['lesson_records.json'];$state=$maps['class_state.json'];
+ foreach($maps as $name=>$map)$changes[$dir.'/'.$name]=$map;
+ $changes[$dir.'/lesson_key_aliases.json']=$aliases;$changes[$dir.'/student_attachments.json']=$files;$changes[$dir.'/lesson_move_archive.json']=$log;
+}
 if($existing||$recover){
  foreach(['memo','homework'] as $field){$text=(string)($records[$newKey][$field]??'');if(trim($text)!=='')$records[$g['key']][$field]=rtrim((string)($records[$g['key']][$field]??'')).(trim((string)($records[$g['key']][$field]??''))!==''?"\n\n":'').'【追加 '.$new['時間番号'].'】'."\n".$text;}
 }
