@@ -8,10 +8,21 @@ require_once __DIR__.'/lesson_policy.php';$actor=staffRequire();header('Content-
 $file=__DIR__.'/data/shared_notes.php';$data=readJsonStrict($file,['notes'=>[]]);if(!isset($data['notes'])||!is_array($data['notes']))dataError('先生共有メモの形式を確認してください。上書きせず停止しました。');
 $directory=readJsonStrict(__DIR__.'/data/directory_state.json');
 function snClass($s){global $directory;$seen=[];while(isset($directory['classNameAliases'][$s])&&!isset($seen[$s])){$seen[$s]=true;$s=$directory['classNameAliases'][$s];}return $s;}
-function snVersion($r){unset($r['reads']);return hash('sha256',json_encode($r,JSON_UNESCAPED_UNICODE));}
+function snVersion($r){unset($r['reads'],$r['todoNotice']);return hash('sha256',json_encode($r,JSON_UNESCAPED_UNICODE));}
 function snText($in,$k,$max,$required=true){$s=$in[$k]??'';if(!is_string($s)||strlen($s)>$max||($required&&trim($s)===''))staffFail('入力内容・文字数を確認してください。',400);return trim($s);}
-function snProjection($r){unset($r['requestId'],$r['requestHash']);$r['version']=snVersion($r);return snExtraProjection($r);}
+function snProjection($r){global $actor;unset($r['requestId'],$r['requestHash']);$r['version']=snVersion($r);if($actor['role']!=='admin')unset($r['todoNotice']);return snExtraProjection($r);}
 require_once __DIR__.'/shared_notes_data.php';
+require_once __DIR__.'/shared_todo_notifications.php';
+if(isset($_GET['todoNoticeSettings'])){
+ if($actor['role']!=='admin')staffFail('管理者のみ操作できます。');
+ if($_SERVER['REQUEST_METHOD']==='GET')$settings=snNoticeSettings();
+ elseif($_SERVER['REQUEST_METHOD']==='POST'){
+  $input=json_decode(file_get_contents('php://input'),true);
+  if(!is_array($input))staffFail('入力形式を確認してください。',400);
+  $settings=snNoticeSave($input);
+ }else staffFail('Method not allowed',405);
+ snRespond(['ok'=>true,'settings'=>$settings]);exit;
+}
 if($_SERVER['REQUEST_METHOD']==='GET'&&isset($_GET['timeline'])){snRespond(['ok'=>true,'notes'=>snTimeline(),'classNameAliases'=>(object)($directory['classNameAliases']??[])]);exit;}
 // Dedicated assigned-ToDo projection; do not widen this using a client-supplied staff ID.
 if($_SERVER['REQUEST_METHOD']==='GET'&&isset($_GET['todos'])){
@@ -48,7 +59,14 @@ if($action==='post'){
  if(!empty($r['todo'])&&!snExtraProjection($r)['canComplete'])staffFail('このTODOの担当者または管理者が完了を操作できます。');
  if($r['done']===$done){snRespond(['ok'=>true,'notes'=>snList()],JSON_UNESCAPED_UNICODE);exit;}
  if(!hash_equals(snProjection($r)['version'],snText($in,'version',64)))staffFail('完了状態が更新されました。再読み込みして確認してください。',409);
- $r['done']=$done;$r['completionHistory'][]=['done'=>$done,'at'=>$now,'by'=>$actor['name'],'byId'=>$actor['id']];$r['doneAt']=$done?$now:null;$r['doneBy']=$done?$actor['name']:null;$data['notes'][$id]=$r;unset($virtual[$id]);
+ $r['done']=$done;$r['completionHistory'][]=['done'=>$done,'at'=>$now,'by'=>$actor['name'],'byId'=>$actor['id']];$r['doneAt']=$done?$now:null;$r['doneBy']=$done?$actor['name']:null;
+ unset($r['todoNotice']);
+ // The existing exclusive lock makes duplicate clicks and concurrent completions idempotent.
+ if($done&&!empty($r['todo'])&&$actor['role']!=='admin'){
+  $noticeConfig=snNoticeSettings();
+  $r['todoNotice']=['status'=>$noticeConfig['email']!==''?'unknown':'disabled','at'=>$now];
+ }
+ $data['notes'][$id]=$r;unset($virtual[$id]);
 }elseif($action==='read'||$action==='todo'){
  $id=snText($in,'id',80);$r=$data['notes'][$id]??$virtual[$id]??null;if(!$r||snClass($r['className'])!==$class)staffFail('共有メモが見つかりません。',404);
  if($action==='read'){if(!snMine($r))staffFail('自分宛てのメモを確認してください。');$r['reads'][$actor['id']]=$now;}
@@ -56,6 +74,16 @@ if($action==='post'){
  $data['notes'][$id]=$r;unset($virtual[$id]);
 }else staffFail('不明な操作です。',400);
 if(!safeJsonWriteAtomic($file,$data))staffFail('共有メモを保存できませんでした。入力は残しています。',500);
+if(isset($noticeConfig)&&$noticeConfig['email']!==''){
+ // The Local MTA accepts or rejects; it cannot confirm inbox delivery. Never
+ // roll back a completed task or resend an ambiguous attempt automatically.
+ $noticeStatus=snNoticeSend($noticeConfig,$now);
+ $data['notes'][$id]['todoNotice']['status']=$noticeStatus;
+ try{
+  if(!safeJsonWriteAtomic($file,$data))$data['notes'][$id]['todoNotice']['status']='unknown';
+ }catch(Throwable $e){$data['notes'][$id]['todoNotice']['status']='unknown';}
+}
+
 snRespond(['ok'=>true,'notes'=>snList()],JSON_UNESCAPED_UNICODE);
 
 }catch(Throwable $e){

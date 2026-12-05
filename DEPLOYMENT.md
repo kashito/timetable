@@ -95,3 +95,17 @@ python3 -B .deploy/deploy.py rollback --output /tmp/timetable-recovery --transac
 ホスト鍵は確認済みのものを固定し、実行時の自動信頼をしません。
 ワークフローのGitHub権限は `contents: read`。checkoutはコミットSHAで固定し、Git認証情報を作業ツリーに残しません。
 `production` Environmentの許可ブランチはmainだけにします。
+
+### Teacher ToDo completion notification
+The admin's `TODO` page offers `完了メールの設定`. Enter the authorized recipient;
+an optional sender should be a mailbox authorized by the installation's mail
+server. A blank recipient disables email. The runtime setting lives in protected
+server-owned `data/`; never commit recipient details or mail credentials.
+An assigned teacher changing an open ToDo to done produces one email attempt
+after the ToDo is saved. Reloading or repeating the same request does not send
+again. An intentionally reopened ToDo may notify again when completed.
+The email includes only the completion time and an authenticated list link.
+A successful PHP mail result means local mail transport accepted the attempt;
+it is not an inbox delivery receipt. Check provider/account filtering and
+sender alignment if the inbox does not receive it. Existing completed tasks
+are not backfilled.

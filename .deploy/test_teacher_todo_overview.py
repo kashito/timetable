@@ -1,14 +1,34 @@
 """Assigned teacher ToDos: real PHP endpoints, isolated synthetic data only."""
 from datetime import datetime, timedelta, timezone
+import base64
+import json
+import os
+from pathlib import Path
 import shutil
 import subprocess
 import unittest
+import tempfile
 import urllib.parse
 import test_lesson_creation as fixture
 
 
 class TeacherTodoOverviewTests(unittest.TestCase):
-    setUpClass = classmethod(fixture.LessonCreationTests.setUpClass.__func__)
+    @classmethod
+    def setUpClass(cls):
+        cls.mail_temp = tempfile.TemporaryDirectory(prefix='todo-synthetic-mail-')
+        cls.addClassCleanup(cls.mail_temp.cleanup)
+        cls.mail_dir = Path(cls.mail_temp.name)
+        capture = cls.mail_dir/'capture'
+        capture.write_text(
+            '#!/usr/bin/env python3\n'
+            'import sys, json\nfrom pathlib import Path\n'
+            'p=Path(__file__).parent\n'
+            'with (p/"mail.jsonl").open("a") as f: f.write(json.dumps([sys.argv[1:],sys.stdin.read()])+"\\n")\n'
+            'sys.exit(67 if (p/"fail").exists() else 0)\n', encoding='utf-8')
+        capture.chmod(0o700)
+        cls.php_options = [] if os.name=='nt' else ['-d','sendmail_path='+str(capture)]
+        fixture.LessonCreationTests.setUpClass.__func__(cls)
+
     tearDownClass = classmethod(fixture.LessonCreationTests.tearDownClass.__func__)
     write = classmethod(fixture.LessonCreationTests.write.__func__)
     client = classmethod(fixture.LessonCreationTests.client.__func__)
@@ -19,8 +39,10 @@ class TeacherTodoOverviewTests(unittest.TestCase):
 
     def setUp(self):
         fixture.LessonCreationTests.setUp(self)
-        for name in ['shared_notes_api.php', 'shared_notes_data.php']:
+        for name in ['shared_notes_api.php', 'shared_notes_data.php', 'shared_todo_notifications.php']:
             shutil.copyfile(fixture.ROOT/name, self.root/name)
+        for p in [self.mail_dir/'mail.jsonl', self.mail_dir/'fail', self.root/'data/shared_todo_notify.php']:
+            if p.exists(): p.unlink()
         self.today = datetime.now(timezone(timedelta(hours=9))).date()
         self.write('directory_state.json', {'classNameAliases': {'Old': 'Middle', 'Middle': 'Current'}})
         self.write('class_memos.json', {})
@@ -187,15 +209,78 @@ class TeacherTodoOverviewTests(unittest.TestCase):
         self.assertEqual(self.request('shared_notes_api.php', payload, self.teacher, self.teacher_csrf)[0], 200)
         self.assertFalse(self.item('mine')['done'])
 
+    def settings(self, client=None, data=None, csrf=None):
+        return self.request('shared_notes_api.php?todoNoticeSettings=1', data, client, csrf)
+
+    def complete(self, id='mine', done=True, client=None, csrf=None, scope='mine'):
+        item = self.item(id, client=client, scope=scope)
+        payload = dict(action='done', className=item['className'], id=id,
+                       version=item['version'], done=done)
+        return self.request('shared_notes_api.php', payload, client or self.teacher, csrf or self.teacher_csrf)
+
+    def test_notification_settings_require_admin_and_csrf_and_store_privately(self):
+        data = {'email':'notice@example.invalid','from':'sender@example.invalid'}
+        before = self.snapshot()
+        self.assertEqual(self.settings(client=self.client())[0], 401)
+        self.assertEqual(self.settings(client=self.teacher)[0], 403)
+        self.assertEqual(self.settings(client=self.teacher, data=data, csrf=self.teacher_csrf)[0], 403)
+        self.assertEqual(self.settings(client=self.admin, data=data)[0], 403)
+        self.assertEqual(self.settings(client=self.admin, data={**data,'from':'x@example.invalid -Xbad'}, csrf=self.csrf)[0], 400)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(self.settings(client=self.admin, data=data, csrf=self.csrf)[1]['settings'], data)
+        self.assertEqual(self.settings(client=self.admin)[1]['settings'], data)
+        self.assertTrue((self.root/'data/shared_todo_notify.php').read_text().startswith('<?php exit; ?>'))
+        self.assertNotIn(data['email'], json.dumps(self.overview()))
+
+    @unittest.skipIf(os.name=='nt', 'PHP sendmail stub is POSIX')
+    def test_completion_sends_once_and_does_not_leak_task_content(self):
+        self.settings(self.admin, {'email':'notice@example.invalid','from':'sender@example.invalid'}, self.csrf)
+        self.assertEqual(self.complete()[0], 200)
+        self.assertEqual(self.complete()[0], 200)
+        self.assertNotIn('todoNotice', self.item('mine'))
+        result = self.item('mine', self.admin, 'all')['todoNotice']
+        self.assertEqual(result['status'], 'accepted')
+        output = (self.mail_dir/'mail.jsonl').read_text().splitlines()
+        self.assertEqual(len(output), 1)
+        args, msg = json.loads(output[0])
+        self.assertIn('-fsender@example.invalid', args)
+        self.assertIn('To: notice@example.invalid', msg)
+        body = base64.b64decode(msg.replace('\r\n','\n').split('\n\n',1)[1]).decode()
+        self.assertIn('shared_todos.html?status=done', body)
+        self.assertNotIn('Text mine', body)
+        self.assertNotIn('検証teacher', body)
+        self.assertEqual(self.complete(done=False)[0], 200)
+        self.assertEqual(len((self.mail_dir/'mail.jsonl').read_text().splitlines()), 1)
+        self.assertEqual(self.complete()[0], 200)
+        self.assertEqual(len((self.mail_dir/'mail.jsonl').read_text().splitlines()), 2)
+
+    @unittest.skipIf(os.name=='nt', 'PHP sendmail stub is POSIX')
+    def test_mail_rejection_does_not_undo_completion_or_repeat_delivery(self):
+        self.settings(self.admin, {'email':'notice@example.invalid','from':''}, self.csrf)
+        (self.mail_dir/'fail').touch()
+        self.assertEqual(self.complete()[0], 200)
+        item = self.item('mine', self.admin, 'all')
+        self.assertTrue(item['done'])
+        self.assertEqual(item['todoNotice']['status'], 'failed')
+        self.assertEqual(self.complete()[0], 200)
+        self.assertEqual(len((self.mail_dir/'mail.jsonl').read_text().splitlines()), 1)
+
+    def test_disabled_notification_records_status_without_send_and_admin_is_not_notified(self):
+        self.assertEqual(self.complete()[0], 200)
+        self.assertEqual(self.item('mine', self.admin, 'all')['todoNotice']['status'], 'disabled')
+        self.assertEqual(self.complete('admin-only', client=self.admin, csrf=self.csrf)[0], 200)
+        self.assertNotIn('todoNotice', self.item('admin-only', self.admin, 'all'))
+        self.assertFalse((self.mail_dir/'mail.jsonl').exists())
+
     def test_scripts_parse_and_phone_entry_uses_dedicated_projection(self):
         for name in ['teacher-todos.js', 'teacher-todo-entry.js']:
             result = subprocess.run(['node', '--check', str(fixture.ROOT/name)], capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
         page = (fixture.ROOT/'shared_todos.html').read_text(encoding='utf-8')
-        self.assertIn('teacher-todos.js?v=20261107-todo-overview', page)
-        self.assertIn('teacher-todos.css?v=20261107-todo-overview', page)
+        self.assertIn('teacher-todos.js?v=20261205-admin-todos', page)
+        self.assertIn('teacher-todos.css?v=20261205-admin-todos', page)
         vertical = (fixture.ROOT/'teacher2026summer_vertical.html').read_text(encoding='utf-8')
-        self.assertIn('teacher-todo-entry.js?v=20261107-todo-overview', vertical)
+        self.assertIn('teacher-todo-entry.js?v=20261205-admin-todos', vertical)
         script = (fixture.ROOT/'teacher-todos.js').read_text(encoding='utf-8')
         self.assertIn('shared_notes_api.php?todos=1&scope=', script)
         self.assertIn('lessonDetail', script)

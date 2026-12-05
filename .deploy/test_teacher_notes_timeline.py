@@ -17,7 +17,7 @@ class TeacherNotesTimelineTests(unittest.TestCase):
 
     def setUp(self):
         fixture.LessonCreationTests.setUp(self)
-        for name in ['shared_notes_api.php', 'shared_notes_data.php']:
+        for name in ['shared_notes_api.php', 'shared_notes_data.php', 'shared_todo_notifications.php']:
             shutil.copyfile(fixture.ROOT/name, self.root/name)
         self.write('directory_state.json', {'classNameAliases': {'Old': 'Middle', 'Middle': 'Current'}})
         self.write('class_memos.json', {'Old': 'existing legacy', 'Current': '123', 'Other': 'other legacy'})
