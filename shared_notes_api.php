@@ -54,6 +54,21 @@ if($action==='post'){
  $text=snText($in,'text',30000);$requestId=snText($in,'requestId',80);if(!preg_match('/^[a-zA-Z0-9_-]{16,80}$/',$requestId))staffFail('詳細を開き直してください。',400);$todo=$in['todo']??false;if(!is_bool($todo))staffFail('TODOの状態を確認してください。',400);$hash=hash('sha256',$class.'|'.$text.($todo?'|TODO|'.json_encode($in['assigneeIds']??null):''));
  foreach($data['notes'] as $n)if(($n['requestId']??'')===$requestId&&($n['authorId']??'')===$actor['id']){if(($n['requestHash']??'')!==$hash)staffFail('前の発言は保存済みです。一覧を確認してください。入力は残しています。',409);snRespond(['ok'=>true,'notes'=>snList(),'duplicate'=>true],JSON_UNESCAPED_UNICODE);exit;}
  $targets=$todo?snTargets($in,$class):snClassRecipients($class);$id=bin2hex(random_bytes(12));$data['notes'][$id]=['id'=>$id,'className'=>$class,'text'=>$text,'author'=>$actor['name'],'authorId'=>$actor['id'],'createdAt'=>$now,'done'=>false,'todo'=>$todo,'recipientIds'=>$targets,'recipientNames'=>snRecipientNames($targets),'reads'=>[$actor['id']=>$now],'completionHistory'=>[],'requestId'=>$requestId,'requestHash'=>$hash];
+}elseif($action==='editTodo'){
+ if($actor['role']!=='admin')staffFail('TODOの本文を編集できるのは管理者のみです。');
+ $id=snText($in,'id',80);$r=$data['notes'][$id]??null;
+ if(!$r||empty($r['todo'])||snClass($r['className'])!==$class)staffFail('TODOが見つかりません。',404);
+ if(!hash_equals(snProjection($r)['version'],snText($in,'version',64)))staffFail('別の画面でTODOが更新されました。一覧を再読み込みして内容を確認してください。',409);
+ $text=snText($in,'text',30000);
+ if(preg_match('//u',$text)!==1)staffFail('入力内容を確認してください。',400);
+ $changed=$r['text']!==$text;
+ if($changed){
+  $r['text']=$text;$r['editedAt']=$now;
+  $data['notes'][$id]=$r;
+  if(!safeJsonWriteAtomic($file,$data))staffFail('TODOを保存できませんでした。入力は残しています。',500);
+ }
+ $note=snProjection($r);$note['className']=$class;
+ snRespond(['ok'=>true,'changed'=>$changed,'note'=>$note]);exit;
 }elseif($action==='done'){
  $id=snText($in,'id',80);$r=$data['notes'][$id]??$virtual[$id]??null;if(!$r||snClass($r['className'])!==$class)staffFail('共有メモが見つかりません。',404);$done=$in['done']??null;if(!is_bool($done))staffFail('完了状態を確認してください。',400);
  if(!empty($r['todo'])&&!snExtraProjection($r)['canComplete'])staffFail('このTODOの担当者または管理者が完了を操作できます。');

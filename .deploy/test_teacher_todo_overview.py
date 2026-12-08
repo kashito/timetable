@@ -209,6 +209,43 @@ class TeacherTodoOverviewTests(unittest.TestCase):
         self.assertEqual(self.request('shared_notes_api.php', payload, self.teacher, self.teacher_csrf)[0], 200)
         self.assertFalse(self.item('mine')['done'])
 
+    def test_admin_edits_todo_without_changing_assignee_completion_or_sending_mail(self):
+        self.settings(self.admin, {'email':'notice@example.invalid','from':''}, self.csrf)
+        self.assertEqual(self.complete()[0], 200)
+        item = self.item('mine', self.admin, 'all')
+        self.assertNotIn('editedAt', item)
+        mail = self.mail_dir/'mail.jsonl'
+        mail_before = mail.read_text() if mail.exists() else None
+        payload = dict(action='editTodo', className=item['className'], id=item['id'],
+                       version=item['version'], text='  新しい本文\n2行目  ')
+        before = self.snapshot()
+        self.assertEqual(self.request('shared_notes_api.php', payload, self.admin)[0], 403)
+        self.assertEqual(self.request('shared_notes_api.php', payload, self.teacher, self.teacher_csrf)[0], 403)
+        self.assertEqual(self.request('shared_notes_api.php', {**payload, 'id':'ordinary-note'},
+                                      self.admin, self.csrf)[0], 404)
+        self.assertEqual(self.request('shared_notes_api.php', {**payload, 'text':'   '},
+                                      self.admin, self.csrf)[0], 400)
+        self.assertEqual(before, self.snapshot())
+        code, result = self.request('shared_notes_api.php', payload, self.admin, self.csrf)
+        self.assertEqual(code, 200, result)
+        self.assertTrue(result['changed'])
+        updated = self.item('mine', self.admin, 'all')
+        self.assertEqual(updated['text'], '新しい本文\n2行目')
+        self.assertNotEqual(updated['version'], item['version'])
+        self.assertLess(abs((datetime.now(timezone.utc)-datetime.fromisoformat(updated['editedAt'])).total_seconds()), 60)
+        for key in ('createdAt', 'author', 'recipientIds', 'reads', 'done', 'doneAt',
+                    'doneBy', 'completionHistory', 'todoNotice', 'lessonDetail'):
+            self.assertEqual(updated[key], item[key], key)
+        self.assertEqual(self.item('mine')['editedAt'], updated['editedAt'])
+        self.assertEqual(mail.read_text() if mail.exists() else None, mail_before)
+        before = self.snapshot()
+        self.assertEqual(self.request('shared_notes_api.php', payload, self.admin, self.csrf)[0], 409)
+        code, result = self.request('shared_notes_api.php', {**payload, 'version':updated['version']}, self.admin, self.csrf)
+        self.assertEqual(code, 200, result)
+        self.assertFalse(result['changed'])
+        self.assertEqual(result['note']['editedAt'], updated['editedAt'])
+        self.assertEqual(before, self.snapshot())
+
     def settings(self, client=None, data=None, csrf=None):
         return self.request('shared_notes_api.php?todoNoticeSettings=1', data, client, csrf)
 
@@ -277,8 +314,8 @@ class TeacherTodoOverviewTests(unittest.TestCase):
             result = subprocess.run(['node', '--check', str(fixture.ROOT/name)], capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
         page = (fixture.ROOT/'shared_todos.html').read_text(encoding='utf-8')
-        self.assertIn('teacher-todos.js?v=20261205-admin-todos', page)
-        self.assertIn('teacher-todos.css?v=20261205-admin-todos', page)
+        self.assertIn('teacher-todos.js?v=20261208-todo-edit', page)
+        self.assertIn('teacher-todos.css?v=20261208-todo-edit', page)
         vertical = (fixture.ROOT/'teacher2026summer_vertical.html').read_text(encoding='utf-8')
         self.assertIn('teacher-todo-entry.js?v=20261205-admin-todos', vertical)
         script = (fixture.ROOT/'teacher-todos.js').read_text(encoding='utf-8')

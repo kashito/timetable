@@ -4,6 +4,7 @@ const todo=!!document.getElementById('sharedTodoList'),esc=Workspace.esc;
 const date=v=>v?new Date(v).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'記録なし';
 const day=v=>v?new Date(v).toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'}):'';
 let data=null,busy=false,ticket=0,started=false,admin=false,storageKey='', assignees=[], pendingAssignee='';
+let editing=null;
 const params=new URLSearchParams(location.search);
 const $=id=>root.querySelector('#'+id),filterIds=['snFind','snAssignee','snState','snFrom','snUntil','snOrder'];
 function remember(){try{sessionStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(filterIds.map(id=>[id,$(id).value]))));}catch(e){}}
@@ -46,10 +47,10 @@ function draw(){
   }).join('');
   if(active)Array.from($('snSummary').querySelectorAll('button')).find(b=>b.dataset.snStaff===active)?.focus();
  }
- $('snCards').innerHTML=rows.map(r=>`<article class="shared-note ${r.todo?'is-todo':''} ${r.done?'is-done':''}" data-sn-id="${esc(r.id)}"><div class="sn-card-heading"><h2>${esc(r.className)}</h2><span class="sn-state">${r.done?'完了':r.todo?'TODO':'共有メモ'}</span>${r.unread?'<b class="sn-unread">未読</b>':''}</div><p class="shared-note-text">${SharedNoteView.linkedText(r.text)}</p><p class="shared-note-meta">担当：${esc((r.assignees||[]).map(a=>a.name).join('・')||'以前のメモ（担当指定なし）')}<br>${esc(r.author||'記録なし')} ／ ${esc(date(r.createdAt))}</p>${r.done?'<p class="shared-note-completed">'+(r.todo?'完了':'非表示')+'：'+esc(r.doneBy)+' ／ '+esc(date(r.doneAt))+'</p>':''}${notice(r)}<div class="shared-note-actions sn-primary-actions">${lessonLink(r)}${r.todo?'<button type="button" class="ws-button" data-sn-action="done" '+(r.canComplete?'':'disabled data-sn-readonly')+'>'+(r.done?'未完了に戻す':'✓ 完了にする')+'</button>':''}</div><details class="sn-other-actions"><summary>確認・コピー・履歴</summary><div class="shared-note-actions">${r.unread?'<button type="button" class="ws-button" data-sn-action="read">確認しました</button>':''}<button type="button" class="ws-button shared-note-copy" data-sn-action="copy">本文をコピー</button></div>${(r.completionHistory||[]).length?'<div class="shared-note-history">'+r.completionHistory.map(h=>'<p>'+esc(h.by)+' ／ '+esc(date(h.at))+' ／ '+(h.done?'完了・非表示':'未完了・再表示')+'</p>').join('')+'</div>':''}</details></article>`).join('')||'<p class="sn-empty">'+(todo&&$('snState').value==='open'?'この条件の未完了TODOはありません。':'条件に合う'+(todo?'TODO':'共有メモ')+'はありません。')+'</p>';
+ $('snCards').innerHTML=rows.map(r=>`<article class="shared-note ${r.todo?'is-todo':''} ${r.done?'is-done':''}" data-sn-id="${esc(r.id)}"><div class="sn-card-heading"><h2>${esc(r.className)}</h2><span class="sn-state">${r.done?'完了':r.todo?'TODO':'共有メモ'}</span>${r.unread?'<b class="sn-unread">未読</b>':''}</div><p class="shared-note-text">${SharedNoteView.linkedText(r.text)}</p><p class="shared-note-meta">担当：${esc((r.assignees||[]).map(a=>a.name).join('・')||'以前のメモ（担当指定なし）')}<br>${esc(r.author||'記録なし')} ／ ${esc(date(r.createdAt))}<br>最終編集：${r.editedAt?esc(date(r.editedAt)):'未編集'}</p>${r.done?'<p class="shared-note-completed">'+(r.todo?'完了':'非表示')+'：'+esc(r.doneBy)+' ／ '+esc(date(r.doneAt))+'</p>':''}${notice(r)}<div class="shared-note-actions sn-primary-actions">${lessonLink(r)}${admin&&r.todo?'<button type="button" class="ws-button" data-sn-action="editTodo">編集</button>':''}${r.todo?'<button type="button" class="ws-button" data-sn-action="done" '+(r.canComplete?'':'disabled data-sn-readonly')+'>'+(r.done?'未完了に戻す':'✓ 完了にする')+'</button>':''}</div><details class="sn-other-actions"><summary>確認・コピー・履歴</summary><div class="shared-note-actions">${r.unread?'<button type="button" class="ws-button" data-sn-action="read">確認しました</button>':''}<button type="button" class="ws-button shared-note-copy" data-sn-action="copy">本文をコピー</button></div>${(r.completionHistory||[]).length?'<div class="shared-note-history">'+r.completionHistory.map(h=>'<p>'+esc(h.by)+' ／ '+esc(date(h.at))+' ／ '+(h.done?'完了・非表示':'未完了・再表示')+'</p>').join('')+'</div>':''}</details></article>`).join('')||'<p class="sn-empty">'+(todo&&$('snState').value==='open'?'この条件の未完了TODOはありません。':'条件に合う'+(todo?'TODO':'共有メモ')+'はありません。')+'</p>';
 }
 async function load(){
- if(!started||busy)return false;const seq=++ticket;$('snMessage').textContent='読み込み中…';
+ if(!started||busy||editing)return false;const seq=++ticket;$('snMessage').textContent='読み込み中…';
  try{
   const scope=admin?'all':'mine';
   const j=await Workspace.api(todo?'shared_notes_api.php?todos=1&scope='+scope:'shared_notes_api.php?inbox=1');if(seq!==ticket)return false;
@@ -59,10 +60,32 @@ async function load(){
 }
 StaffAuth.ready.then(async({user})=>{
  if(!user)return;await Workspace.ready;root.hidden=false;started=true;admin=user.role==='admin';storageKey='shared-todos.filters.v2.'+user.id+'.'+(params.get('scope')==='mine'?'mine':'overview');
- if(admin){document.title='先生別ToDo管理';document.getElementById('snPageTitle').textContent='先生別ToDo管理';document.getElementById('snPageIntro').textContent='先生別に未完了・完了済みのToDoを確認できます。複数担当のToDoは各先生の欄に表示され、完了状態は共通です。';}
- root.innerHTML=`${todo?'<p id="snOwner" class="sn-owner">'+esc(user.name)+(admin?'さん · 管理者ビュー':'さんのTODO · 科目・授業をまとめて確認')+'</p>':'<h2>自分宛ての先生共有メモ</h2><p>新しい共有メモを確認できます。<a href="shared_todos.html">TODO一覧へ</a></p>'}<p id="snPending" class="sn-pending" aria-live="polite"></p>${admin?'<div id="snSummary" class="sn-summary" aria-label="先生別のToDo件数"></div>':''}<div class="ws-controls sn-main-controls"><label>検索<input id="snFind" type="search" placeholder="授業・科目・内容"></label><label>状態<select id="snState">${todo?'':'<option value="unread">未読</option>'}<option value="open">未完了</option><option value="done">完了済み</option><option value="all">すべて</option></select></label>${admin?'<label>担当<select id="snAssignee"><option value="all">全担当</option></select></label>':''}<button id="snReload" type="button" class="ws-button">再読み込み</button></div><details class="sn-filters"><summary>絞り込み・並び順</summary><div class="ws-controls"> ${admin?'':'<select id="snAssignee" hidden><option value="'+esc(user.id)+'">自分の担当</option></select>'}<label>投稿日から<input id="snFrom" type="date"></label><label>投稿日まで<input id="snUntil" type="date"></label><label>並び順<select id="snOrder"><option value="asc">古い順</option><option value="desc" ${todo?'':'selected'}>新しい順</option></select></label></div><p id="snPeriodError" role="status"></p></details><p id="snMessage" class="ws-message" role="status"></p><p id="snCount" aria-live="polite"></p>${admin?`<details id="snNoticeBox" class="sn-filters"><summary>完了メールの設定</summary><form id="snNoticeForm" hidden><p>先生が未完了から完了に切り替えたとき、管理者向けに完了時刻と一覧へのリンクだけを送ります。メールが届かなくても、ToDoは完了として保存されます。</p><div class="ws-controls"><label>通知先<input id="snEmail" type="email" maxlength="254" autocomplete="off"></label><label>送信元（任意）<input id="snFromEmail" type="email" maxlength="254" autocomplete="off"></label><button class="ws-button" type="submit">通知先を保存</button></div><p class="ws-muted">通知先を空欄で保存すると通知は停止します。</p></form><p id="snSettingsMessage" class="ws-message" role="status"></p></details>`:''}<div id="snCards" class="sn-cards"></div>`;
+ if(admin){document.title='先生別ToDo管理';document.getElementById('snPageTitle').textContent='先生別ToDo管理';document.getElementById('snPageIntro').textContent='先生別に未完了・完了済みのToDoを確認できます。各ToDoの「編集」から本文を変更できます。複数担当のToDoの完了状態は共通です。';}
+ root.innerHTML=`${todo?'<p id="snOwner" class="sn-owner">'+esc(user.name)+(admin?'さん · 管理者ビュー':'さんのTODO · 科目・授業をまとめて確認')+'</p>':'<h2>自分宛ての先生共有メモ</h2><p>新しい共有メモを確認できます。<a href="shared_todos.html">TODO一覧へ</a></p>'}<p id="snPending" class="sn-pending" aria-live="polite"></p>${admin?'<div id="snSummary" class="sn-summary" aria-label="先生別のToDo件数"></div>':''}<div class="ws-controls sn-main-controls"><label>検索<input id="snFind" type="search" placeholder="授業・科目・内容"></label><label>状態<select id="snState">${todo?'':'<option value="unread">未読</option>'}<option value="open">未完了</option><option value="done">完了済み</option><option value="all">すべて</option></select></label>${admin?'<label>担当<select id="snAssignee"><option value="all">全担当</option></select></label>':''}<button id="snReload" type="button" class="ws-button">再読み込み</button></div><details class="sn-filters"><summary>絞り込み・並び順</summary><div class="ws-controls"> ${admin?'':'<select id="snAssignee" hidden><option value="'+esc(user.id)+'">自分の担当</option></select>'}<label>投稿日から<input id="snFrom" type="date"></label><label>投稿日まで<input id="snUntil" type="date"></label><label>並び順<select id="snOrder"><option value="asc">古い順</option><option value="desc" ${todo?'':'selected'}>新しい順</option></select></label></div><p id="snPeriodError" role="status"></p></details><p id="snMessage" class="ws-message" role="status"></p><p id="snCount" aria-live="polite"></p>${admin?`<details id="snNoticeBox" class="sn-filters"><summary>完了メールの設定</summary><form id="snNoticeForm" hidden><p>先生が未完了から完了に切り替えたとき、管理者向けに完了時刻と一覧へのリンクだけを送ります。メールが届かなくても、ToDoは完了として保存されます。</p><div class="ws-controls"><label>通知先<input id="snEmail" type="email" maxlength="254" autocomplete="off"></label><label>送信元（任意）<input id="snFromEmail" type="email" maxlength="254" autocomplete="off"></label><button class="ws-button" type="submit">通知先を保存</button></div><p class="ws-muted">通知先を空欄で保存すると通知は停止します。</p></form><p id="snSettingsMessage" class="ws-message" role="status"></p></details>`:''}<div id="snCards" class="sn-cards"></div>${admin?`<dialog id="snEditDialog" class="sn-edit-dialog" aria-labelledby="snEditTitle"><form id="snEditForm"><h2 id="snEditTitle">ToDoを編集</h2><p id="snEditClass" class="shared-note-meta"></p><label for="snEditText">本文</label><textarea id="snEditText" rows="6" required></textarea><p id="snEditMessage" class="ws-message" role="status"></p><div class="shared-note-actions"><button type="button" class="ws-button" id="snEditCancel">キャンセル</button><button type="submit" class="ws-button primary" id="snEditSave">保存</button></div></form></dialog>`:''}`;
  restore();
  if(admin){
+  const dialog=$('snEditDialog'),editor=$('snEditText'),editMsg=$('snEditMessage');
+  const closeEditor=()=>{editing=null;dialog.close();};
+  $('snEditCancel').onclick=closeEditor;
+  dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+  dialog.addEventListener('close',()=>{if(!dialog.open)editing=null;});
+  $('snEditForm').onsubmit=async e=>{
+   e.preventDefault();if(!editing||busy)return;
+   const {id,className,version}=editing,text=editor.value.trim();
+   if(!text){editMsg.textContent='本文を入力してください。';editor.focus();return;}
+   busy=true;++ticket;editor.readOnly=true;$('snEditSave').disabled=$('snEditCancel').disabled=true;
+   editMsg.textContent='保存中…';
+   try{
+    const j=await Workspace.api('shared_notes_api.php',{action:'editTodo',className,id,version,text});
+    if(j.note?.id!==id||typeof j.changed!=='boolean')throw Error('保存結果の応答を確認できませんでした。');
+    data.items=data.items.map(r=>r.id===id?{...r,...j.note}:r);
+    closeEditor();draw();
+    Array.from($('snCards').querySelectorAll('[data-sn-id]')).find(card=>card.dataset.snId===id)?.querySelector('[data-sn-action="editTodo"]')?.focus();
+    $('snMessage').textContent=j.changed?'ToDoを保存しました。':'変更はありません。';
+    if(j.changed)document.dispatchEvent(new CustomEvent('shared-notes-changed',{detail:{source:'teacher-todos'}}));
+   }catch(err){editMsg.textContent='保存できませんでした。入力は残っています：'+err.message;}
+   finally{busy=false;editor.readOnly=false;$('snEditSave').disabled=$('snEditCancel').disabled=false;}
+  };
   if(params.get('scope')==='mine')pendingAssignee=user.id;
   if(params.get('status')==='done'){pendingAssignee='all';$('snState').value='done';$('snFind').value=$('snFrom').value=$('snUntil').value='';}
   $('snSummary').onclick=e=>{const button=e.target.closest('[data-sn-staff]');if(!button)return;$('snAssignee').value=button.dataset.snStaff;remember();draw();};
@@ -74,6 +97,11 @@ StaffAuth.ready.then(async({user})=>{
  for(const id of filterIds)$(id).oninput=()=>{remember();draw();};$('snReload').onclick=load;
  $('snCards').onclick=async e=>{
   const button=e.target.closest('[data-sn-action]');if(!button||busy)return;const item=data.items.find(r=>r.id===button.closest('[data-sn-id]').dataset.snId);if(!item)return;
+  if(button.dataset.snAction==='editTodo'){
+   if(!admin||editing||!item.todo)return;
+   editing=item;++ticket;$('snMessage').textContent='';$('snEditClass').textContent=item.className;
+   $('snEditText').value=item.text;$('snEditMessage').textContent='';$('snEditDialog').showModal();$('snEditText').focus();return;
+  }
   if(button.dataset.snAction==='copy'){try{await SharedNoteView.copy(item.text);$('snMessage').textContent='本文をコピーしました。';}catch(err){$('snMessage').textContent='コピーできませんでした。本文を選択してコピーしてください。';}return;}
   busy=true;++ticket;root.querySelectorAll('button,input,select').forEach(x=>x.disabled=true);$('snMessage').textContent='保存中…';
   try{await Workspace.api('shared_notes_api.php',{action:button.dataset.snAction,className:item.className,id:item.id,version:item.version,done:!item.done});busy=false;const refreshed=await load();if(refreshed)$('snMessage').textContent='保存しました。';document.dispatchEvent(new CustomEvent('shared-notes-changed',{detail:{source:'teacher-todos'}}));Workspace.refreshRequestNotices();}

@@ -16,7 +16,7 @@ async function run(browser,width,linked=false,admin=false){
  await context.route('**/shared_notes_api.php*',async route=>{
   const req=route.request(),u=new URL(req.url());
   if(u.searchParams.has('todoNoticeSettings')){assert.ok(admin);if(req.method()==='POST')settings=req.postDataJSON();return route.fulfill({json:{ok:true,settings}});}
-  if(req.method()==='POST'){const body=req.postDataJSON();posts.push(body);if(delay)await new Promise(r=>setTimeout(r,delay));if(failSave)return route.fulfill({status:409,json:{ok:false,error:'他の画面で更新されました。再読み込みしてください。'}});const item=notes.find(n=>n.id===body.id);if(body.action==='done'){item.done=body.done;item.version+='1';item.doneBy='検証講師';item.doneAt='2026-10-07T12:00:00+09:00';}return route.fulfill({json:{ok:true,notes}});}
+  if(req.method()==='POST'){const body=req.postDataJSON();posts.push(body);if(delay)await new Promise(r=>setTimeout(r,delay));if(failSave)return route.fulfill({status:409,json:{ok:false,error:'他の画面で更新されました。再読み込みしてください。'}});const item=notes.find(n=>n.id===body.id);if(body.action==='editTodo'){assert.ok(admin);assert.equal(body.version,item.version);const changed=item.text!==body.text;if(changed){item.text=body.text;item.version+='e';item.editedAt='2026-10-07T01:23:45Z';}return route.fulfill({json:{ok:true,changed,note:{...item}}});}if(body.action==='done'){item.done=body.done;item.version+='1';item.doneBy='検証講師';item.doneAt='2026-10-07T12:00:00+09:00';}return route.fulfill({json:{ok:true,notes}});}
   if(u.searchParams.has('todos')){if(failRead)return route.fulfill({status:503,json:{ok:false,error:'検証用の読込失敗'}});const scope=u.searchParams.get('scope');scopes.push(scope);const items=notes.filter(n=>scope==='all'||n.recipientIds.includes('fixture'));return route.fulfill({json:{ok:true,scope,items:u.searchParams.has('countOnly')?[]:items,pending:items.filter(n=>!n.done).length,staff:[{id:'fixture',name:'検証講師'}]}});}
   return route.fulfill({json:{ok:true,notes:notes.filter(n=>n.className==='検証クラス'),items:[],counts:{},unread:0,pending:3,staff:[]}});
  });
@@ -39,11 +39,20 @@ async function run(browser,width,linked=false,admin=false){
    await page.locator('[data-sn-staff="other"]').click();assert.equal(await page.locator('#snCards article').count(),1);
    assert.match(await page.locator('#snPending').textContent(),/別担当 · 未完了 1件 ／ 完了 0件/);
    await page.selectOption('#snAssignee','fixture');await page.waitForFunction(()=>!document.querySelector('[data-sn-id="other"]'));
+   const edit=page.locator('[data-sn-id="english"] [data-sn-action="editTodo"]');
+   const editor=page.locator('#snEditText'),dialog=page.locator('#snEditDialog'),save=page.locator('#snEditSave');
+   assert.match(await page.locator('[data-sn-id="english"] .shared-note-meta').first().textContent(),/最終編集：未編集/);
+   await edit.click();assert.equal(await editor.inputValue(),'英語の教材を準備');await editor.fill('訂正した英語のToDo');
+   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+   failSave=true;await save.click();await page.waitForFunction(()=>document.querySelector('#snEditMessage').textContent.includes('他の画面'));assert.equal(await editor.inputValue(),'訂正した英語のToDo');failSave=false;
+   await save.click();await dialog.waitFor({state:'hidden'});assert.equal(await page.locator('[data-sn-id="english"] .shared-note-text').textContent(),'訂正した英語のToDo');
+   assert.match(await page.locator('[data-sn-id="english"] .shared-note-meta').first().textContent(),/最終編集：2026\/10\/7 10:23:45/);
+   await edit.click();await editor.fill('保存しない');await page.locator('#snEditCancel').click();await edit.click();assert.equal(await editor.inputValue(),'訂正した英語のToDo');await page.locator('#snEditCancel').click();
    await page.locator('#snNoticeBox summary').click();await page.locator('#snEmail').fill('admin@example.invalid');
    await page.locator('#snNoticeForm [type=submit]').click();await page.waitForFunction(()=>document.querySelector('#snSettingsMessage').textContent.includes('保存しました'));
    assert.equal(settings.email,'admin@example.invalid');
    await page.goto('https://test.local/shared_todos.html?status=done');await page.locator('[data-sn-id="done"]').waitFor();assert.equal(await page.locator('#snAssignee').inputValue(),'all');assert.equal(await page.locator('#snState').inputValue(),'done');
-  }else assert.equal(await page.locator('#snNoticeBox').count(),0);
+  }else{assert.equal(await page.locator('#snNoticeBox').count(),0);assert.equal(await page.locator('[data-sn-action="editTodo"]').count(),0);}
   await page.locator('.sn-filters:not(#snNoticeBox) > summary').click();if(process.env.TODO_SCREENSHOTS)await page.screenshot({path:path.join(process.env.TODO_SCREENSHOTS,'todos-'+width+'-'+(linked?'linked':'single')+'.png'),fullPage:true});
   failRead=true;await page.locator('#snReload').click();await page.waitForFunction(()=>document.querySelector('#snMessage').textContent.includes('読込失敗'));failRead=false;await page.locator('#snReload').click();await page.waitForFunction(()=>document.querySelector('#snMessage').textContent==='');
   assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
