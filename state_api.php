@@ -210,7 +210,9 @@ if(array_key_exists('invitedStudents',$in)){
   $in['invitedStudents']=lessonValidateInvitedStudents($in['invitedStudents'],$students,$directory,$lessonDate);
 }
 if(isset($in['attendance'])){if(!is_array($in['attendance']))staffFail('出欠を確認してください。',400);$previous=readJsonStrict($stateFile)[$eventKey]['attendance']??[];foreach($in['attendance'] as $name=>$value){$before=$previous[$name]??'';if(trim((string)$value)==='未定'&&trim((string)$before)!=='未定'&&(staffCurrent()['role']??'')!=='admin')staffFail('未定としての記録は管理者のみ行えます。',403);}}
-$stateMutator=function($state) use($eventKey,$in){
+require_once __DIR__.'/attendance_minutes.php';
+$minutesUpdates=attendanceMinutesInput($in,$in['attendance']??[]);
+$stateMutator=function($state) use($eventKey,$in,$minutesUpdates){
   $cur=(isset($state[$eventKey])&&is_array($state[$eventKey]))?$state[$eventKey]:[];
   foreach(['publicNote','ready','attendance','attendanceTouched','teacherMemo','invitedStudents'] as $field){
     if(array_key_exists($field,$in)){
@@ -222,6 +224,7 @@ $stateMutator=function($state) use($eventKey,$in){
         $previousAttendance=$cur['attendance']??[];
         foreach($attendance as $name=>$value)if(($previousAttendance[$name]??null)!==$value&&isset($cur['exemptionOverrides'][$name])){$cur['exemptionOverrides'][$name]=$value==='免除';unset($cur['exemptionUndo'][$name]);}
         foreach($previousAttendance as $name=>$value)if(!array_key_exists($name,$attendance)&&isset($cur['exemptionOverrides'][$name])){$cur['exemptionOverrides'][$name]=false;unset($cur['exemptionUndo'][$name]);}
+        attendanceMinutesMerge($cur,$previousAttendance,$attendance,$minutesUpdates);
         $cur[$field]=$attendance;
       }elseif($field==='invitedStudents'){
         $directory=readJsonStrict(__DIR__.'/data/directory_state.json');$invited=$in[$field];

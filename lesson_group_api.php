@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__.'/lesson_groups.php';require_once __DIR__.'/homework_explanation.php';require_once __DIR__.'/lesson_links.php';
-require_once __DIR__.'/lesson_roster.php';
+require_once __DIR__.'/lesson_roster.php';require_once __DIR__.'/attendance_minutes.php';
 header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store');
 $dir=__DIR__.'/data';$groups=lessonGroups();$allRows=policyRows();
 $method=$_SERVER['REQUEST_METHOD'];$in=$method==='GET'?$_GET:json_decode(file_get_contents('php://input'),true);if(!is_array($in))staffFail('入力形式が不正です',400);$action=$in['action']??'index';
@@ -52,7 +52,9 @@ if($hasNote){
 }
 if(trim($memo)!==''||empty($record['memo']))$record['memo']=$memo;$record['homework']=$homework;if(array_key_exists('dueHomework',$in))$record['dueHomework']=recordingNormalizeHomework($in['dueHomework']);$record['homeworkChecks']=$record['homeworkChecks']??[];foreach(recordingPreviousHomework($key,$records)['items'] as $item)if(!array_key_exists($item['id'],$record['homeworkChecks']))$record['homeworkChecks'][$item['id']]=['checked'=>false,'at'=>date('c'),'by'=>$actor['name']];$record=homeworkApplyRefs($key,$record,$records[$key]??[],$in['homeworkTaskRefs']??null,$rows[0]);$record['updatedAt']=date('c');$record['updatedBy']=$actor['name'];$records[$key]=$record;
 $attendance=$in['attendance']??[];if(!is_array($attendance))staffFail('出席の形式が不正です',400);foreach($attendance as $name=>$value)if(!in_array($value,['---','出席','遅刻','欠席','早退','免除','その他','不明','未定'],true))staffFail('出席を確認してください',400);
-foreach($rows as $r){$k=canonicalLessonKey(policyKey($r));$state=$states[$k]??[];foreach($attendance as $name=>$value){if($value==='---')unset($state['attendance'][$name]);else $state['attendance'][$name]=$value;if(isset($state['exemptionOverrides'][$name])){$state['exemptionOverrides'][$name]=$value==='免除';unset($state['exemptionUndo'][$name]);}}
+$minutesUpdates=attendanceMinutesInput($in,$attendance);
+foreach($rows as $r){$k=canonicalLessonKey(policyKey($r));$state=$states[$k]??[];$before=$state['attendance']??[];foreach($attendance as $name=>$value){if($value==='---')unset($state['attendance'][$name]);else $state['attendance'][$name]=$value;if(isset($state['exemptionOverrides'][$name])){$state['exemptionOverrides'][$name]=$value==='免除';unset($state['exemptionUndo'][$name]);}}
+ if($attendance)attendanceMinutesMerge($state,$before,$state['attendance']??[],$minutesUpdates);
  if($hasNote)$state['publicNote']=$in['publicNote'];
  if($hasInvited){$directory=readJsonStrict($dir.'/directory_state.json');$invited=$in['invitedStudents'];foreach(lessonInvitedStudents($state) as $name)if(!empty($directory['withdrawnStudents'][$name])&&!in_array($name,$invited,true))$invited[]=$name;$state['invitedStudents']=$invited;}
  if($attendance)$state['attendanceTouched']=true;if(array_key_exists('ready',$in))$state['ready']=(bool)$in['ready'];if($hasNote||$hasInvited||$attendance||array_key_exists('ready',$in)){$state['updatedAt']=date('c');$state['updatedBy']=$actor['name'];$states[$k]=$state;}

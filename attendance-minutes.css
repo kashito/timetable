@@ -1,0 +1,4 @@
+.att-minutes{display:inline-flex;gap:6px;align-items:center;justify-self:end;grid-column:2/-1;color:#42546b;font-size:14px;white-space:nowrap}
+.att-minutes[hidden]{display:none!important}
+.att-minutes input[data-att-minutes]{width:6em;max-width:100%;min-height:42px;box-sizing:border-box;padding:6px;border:1px solid #a7b8cb;background:#fff;border-radius:8px;font-size:16px;color:#0f172a}
+.group-att-row>.att-minutes{grid-column:1/-1}

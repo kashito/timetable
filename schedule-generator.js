@@ -694,14 +694,14 @@ async function loadGeneratorOps(row){
         <span>${esc(name)}</span>
         <select class="generator-att-select" data-name="${esc(name)}" data-auto-exempt="${autoExempt.has(name)}">
           ${['---','出席','遅刻','欠席','早退','免除','その他','不明','未定'].map(v=>`<option value="${v}" ${(attendance[name]||'---')===v?'selected':''}>${v}</option>`).join('')}
-        </select>
+        </select>${AttendanceMinutes.markup(attendance[name],st.attendanceMinutes?.[name])}
       </div>`).join('')
     : '<div class="generator-empty">このクラスの参加生徒登録がありません。</div>';
 
   const scRoot=$('scGeneratorContacts');if(scRoot&&window.StaffContacts){scRoot.innerHTML='';delete scRoot._scInbox;StaffContacts.mount(scRoot,{keys:[eventKey],onConfirmed:async item=>{
     const latest=await Workspace.api('state_api.php');generatorClassState=latest.state||{};
     if(generatorEventKey(currentModalRow())!==eventKey)return;
-    const a=item.attendance[eventKey];if(a){const initial=JSON.parse(generatorModalSnapshot||'{}');initial['att:'+item.student]=a.value;generatorModalSnapshot=JSON.stringify(initial);}if(a)document.querySelectorAll('.generator-att-select').forEach(sel=>{if(sel.dataset.name===item.student){sel.value=a.value;sel.dataset.autoExempt='false';sel.closest('.generator-att-row')?.classList.toggle('is-exempt',a.value==='免除');}});
+    const a=item.attendance[eventKey];if(a){const initial=JSON.parse(generatorModalSnapshot||'{}');initial['att:'+item.student]=a.value;initial['att-minutes:'+item.student]=String(generatorClassState[eventKey]?.attendanceMinutes?.[item.student]||'');generatorModalSnapshot=JSON.stringify(initial);}if(a)document.querySelectorAll('.generator-att-select').forEach(sel=>{if(sel.dataset.name===item.student){sel.value=a.value;AttendanceMinutes.sync(sel,generatorClassState[eventKey]?.attendanceMinutes?.[item.student]??null);sel.dataset.autoExempt='false';sel.closest('.generator-att-row')?.classList.toggle('is-exempt',a.value==='免除');}});
   }});}
   document.querySelectorAll('.generator-att-select').forEach(sel=>{
     sel.addEventListener('change',()=>{
@@ -723,23 +723,25 @@ async function persistGeneratorAttendance(options={}){
   document.querySelectorAll('.generator-att-select').forEach(sel=>{
     const name=String(sel.dataset.name||'').trim();
     savedFields['att:'+sel.dataset.name]=sel.value;
+    savedFields['att-minutes:'+sel.dataset.name]=AttendanceMinutes.value(sel);
     if(name && sel.value && sel.value!=='---' && !(sel.dataset.autoExempt==='true'&&sel.value==='免除')) attendance[name]=sel.value;
   });
   const btn=$('saveGeneratorAttendance');
   if(btn) btn.disabled=true;
   $('generatorAttendanceMsg').textContent='保存中…';
   try{
+    const attendanceMinutes=AttendanceMinutes.collect(document.querySelectorAll('.generator-att-select'),attendance);
     if(!generatorOpsLoaded)throw new Error('出席を読み込めていないため保存を中止しました');
     if(!eventKey || eventKey==='|||||') throw new Error('授業情報を取得できません');
     const res=await fetch('state_api.php?v='+Date.now(),{
       method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({eventKey,attendance,attendanceTouched:true,invitedStudents:LessonInvitations.selected($('generatorInvitationPicker'))})
+      body:JSON.stringify({eventKey,attendance,attendanceMinutes,attendanceTouched:true,invitedStudents:LessonInvitations.selected($('generatorInvitationPicker'))})
     });
     const raw=await res.text();
     let j={};
     try{j=JSON.parse(raw);}catch(e){throw new Error('サーバー応答が不正です');}
     if(!res.ok||!j.ok) throw new Error(j.error||'保存失敗');
-    generatorClassState[eventKey]=j.state||{attendance};
+    generatorClassState[eventKey]=j.state||{attendance,attendanceMinutes};
     if(generatorSaveIsCurrent(context)){
       markGeneratorFieldsSaved(savedFields,context);
       $('generatorAttendanceMsg').textContent='保存しました';
@@ -831,7 +833,7 @@ async function openEditModal(row){
 }
 
 let generatorModalSnapshot='',generatorModalSession=0,generatorSaveProgress=null;
-function generatorModalState(){const ids=['fDate','fSlot','fRoomSelect','fRoomCustom','fClassSelect','fClassCustom','fTypeSelect','fTypeCustom','fPayrollCategory','fTeacherSelect','fTeacherCustom','fSubjectSelect','fSubjectCustom','fStart','fEnd','fCreateCount','fCreateMeal','fNote','fTeacherSharedMemo','generatorRecordMemo','generatorHomework','generatorDueHomework'];const s={};ids.forEach(id=>{const e=$(id);if(e)s[id]=e.value});if(window.HomeworkItemEditor){for(const id of ['generatorHomework','generatorDueHomework'])if($(id))s[id+':refs']=JSON.stringify(HomeworkItemEditor.refs({field:$(id)}).field);}document.querySelectorAll('.generator-att-select').forEach(e=>s['att:'+e.dataset.name]=e.value);document.querySelectorAll('[data-lesson-invite]').forEach(e=>s['invite:'+e.value]=e.checked);return JSON.stringify(s)}
+function generatorModalState(){const ids=['fDate','fSlot','fRoomSelect','fRoomCustom','fClassSelect','fClassCustom','fTypeSelect','fTypeCustom','fPayrollCategory','fTeacherSelect','fTeacherCustom','fSubjectSelect','fSubjectCustom','fStart','fEnd','fCreateCount','fCreateMeal','fNote','fTeacherSharedMemo','generatorRecordMemo','generatorHomework','generatorDueHomework'];const s={};ids.forEach(id=>{const e=$(id);if(e)s[id]=e.value});if(window.HomeworkItemEditor){for(const id of ['generatorHomework','generatorDueHomework'])if($(id))s[id+':refs']=JSON.stringify(HomeworkItemEditor.refs({field:$(id)}).field);}document.querySelectorAll('.generator-att-select').forEach(e=>{s['att:'+e.dataset.name]=e.value;s['att-minutes:'+e.dataset.name]=AttendanceMinutes.value(e);});document.querySelectorAll('[data-lesson-invite]').forEach(e=>s['invite:'+e.value]=e.checked);return JSON.stringify(s)}
 function markGeneratorModalSnapshot(){generatorModalSnapshot=generatorModalState()}
 function generatorModalHasChanges(){
   const saved=JSON.parse(generatorModalSnapshot||'{}'),current=JSON.parse(generatorModalState());

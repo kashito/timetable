@@ -27,6 +27,25 @@ class StudentNgTests(unittest.TestCase):
         before=self.snapshot();code,j=self.request(endpoint,payload,client,csrf or self.csrf);self.assertEqual(code,409,j);self.assertTrue(j.get('studentNgConflict'),j);self.assertNotIn('管理者だけの補足',j['error']);self.assertEqual(before,self.snapshot());return j
     def accept(self,endpoint,payload,issue,client=None,csrf=None):
         code,j=self.request(endpoint,dict(payload,overrideStudentNg=True,studentNgRevision=issue['studentNgRevision']),client,csrf or self.csrf);self.assertEqual(code,200,j);return j
+    def test_attendance_minutes_compatible_private_and_clearable(self):
+        name='検証A';lesson=self.row(_追加ID='minutes')
+        self.write('added_lessons.json',[lesson])
+        key=fixture.key(lesson)
+        path='state_api.php'
+        save=lambda status,minutes={}:self.post(path,dict(eventKey=key,attendance={name:status},**minutes))
+        self.assertEqual(save('遅刻',{'attendanceMinutes':{name:12}})[1]['state']['attendanceMinutes'],{name:12})
+        self.assertEqual(save('遅刻')[1]['state']['attendanceMinutes'],{name:12})
+        self.assertNotIn('attendanceMinutes',self.request(path,client=self.client())[1]['state'][key])
+        before=self.snapshot()
+        for invalid in (-1,0,1441,2.5,'10',{'length':12}):
+            self.assertEqual(save('遅刻',{'attendanceMinutes':{name:invalid}})[0],400)
+        self.assertEqual(save('出席',{'attendanceMinutes':{name:12}})[0],400)
+        self.assertEqual(save('遅刻',{'attendanceMinutes':{'別の生徒':12}})[0],400)
+        self.assertEqual(before,self.snapshot())
+        self.assertNotIn('attendanceMinutes',save('早退')[1]['state'])
+        self.assertEqual(save('早退',{'attendanceMinutes':{name:15}})[1]['state']['attendanceMinutes'],{name:15})
+        self.assertNotIn('attendanceMinutes',save('早退',{'attendanceMinutes':{name:None}})[1]['state'])
+
     def test_registration_edit_duplicate_delete_and_protected_storage(self):
         before=self.snapshot();j=self.register();item=j['items'][0];self.assertEqual(self.register()['items'],j['items']);self.assertEqual(len(self.ng()['items']),1)
         code,k=self.post('student_ng_api.php',dict(action='save',student='検証A',id=item['id'],version=j['version'],fromAt=item['fromAt'],untilAt='2026-10-12T19:00',note='変更補足'));self.assertEqual(code,200,k);self.assertEqual(len(k['items']),1)

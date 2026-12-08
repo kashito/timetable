@@ -17,7 +17,7 @@ import urllib.request
 
 ROOT = Path(os.environ.get('LESSON_TEST_SOURCE', Path(__file__).resolve().parents[1]))
 PHP = os.environ.get('TIMETABLE_TEST_PHP', 'php')
-FILES = ['homework_materials.php','api_response.php','homework_explanation.php', 'student_ng_rules.php', 'teacher_shift.php', 'data_safety.php', 'staff_security.php', 'staff_auth_api.php', 'lesson_roster.php', 'lesson_policy.php',
+FILES = ['attendance_minutes.php','homework_materials.php','api_response.php','homework_explanation.php', 'student_ng_rules.php', 'teacher_shift.php', 'data_safety.php', 'staff_security.php', 'staff_auth_api.php', 'lesson_roster.php', 'lesson_policy.php',
          'lesson_groups.php', 'lesson_links.php', 'lesson_add_api.php', 'lesson_resize_api.php',
          'recording_context.php', 'homework_completion.php', 'student_homework_api.php', 'lesson_record_api.php', 'lesson_group_api.php',
          'lesson_group_lengthen_api.php', 'lesson_group_extend_api.php', 'lesson_group_shorten_api.php', 'lesson_create_group_api.php']
@@ -255,6 +255,24 @@ class LessonCreationTests(unittest.TestCase):
         code,j=self.request('lesson_group_api.php?action=detail&id='+g['id'])
         self.assertEqual(code,200,j);self.assertEqual(j['nextLesson'],{'date':'2026-09-26','slot':'⑦','start':'18:30','end':'19:10'})
         self.assertEqual(before,self.snapshot())
+
+    def test_linked_attendance_minutes_update_and_clear(self):
+        group,rows=self.prepare_group(with_next=False,deleted=False)
+        name='検証生徒'
+        path='lesson_group_api.php'
+        def save(attendance,minutes):
+            version=self.request(path+'?action=detail&id='+group['id'])[1]['version']
+            return self.post(path,dict(action='save',id=group['id'],version=version,
+                memo='メモ',homework='宿題',attendance=attendance,attendanceMinutes=minutes))
+        self.assertEqual(save({name:'遅刻'},{name:9})[0],200)
+        self.assertEqual(save({name:'遅刻'},{name:13})[0],200)
+        states=self.read('class_state.json')
+        self.assertEqual([states[key(r)]['attendanceMinutes'][name] for r in rows],[13,13])
+        before=self.snapshot()
+        self.assertEqual(save({name:'早退'},{name:-1})[0],400)
+        self.assertEqual(self.snapshot(),before)
+        self.assertEqual(save({name:'出席'},{})[0],200)
+        self.assertTrue(all('attendanceMinutes' not in self.read('class_state.json')[key(r)] for r in rows))
 
     def test_group_detail_saves_extra_invitation_to_every_linked_period(self):
         g,rows=self.prepare_group(with_next=False,deleted=False)
