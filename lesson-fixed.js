@@ -10,7 +10,7 @@ async function refresh(){const j=await Workspace.api('lesson_fixed_api.php');les
 async function refreshState(){const j=await Workspace.api('state_api.php');const before=JSON.stringify(states);states=j.state||{};stateLoaded=true;decorate();if(JSON.stringify(states)!==before)document.dispatchEvent(new Event('lesson-state-changed'));}
 async function refreshAll(){const results=await Promise.allSettled([refresh(),refreshState()]);for(const result of results)if(result.status==='rejected')console.warn('授業状態の更新失敗',result.reason);}
 function stateSaved(key,state){states[key]=state;stateLoaded=true;decorate();document.dispatchEvent(new Event('lesson-state-changed'));}
-function badge(key){return `<span class="lesson-fixed-badge ${isFixed(key)?'is-fixed':'is-tentative'}">${isFixed(key)?'🔒 確定':'予定は変更の可能性あり'}</span>`;}
+function badge(key){return isFixed(key)?'<span class="lesson-fixed-badge is-fixed">🔒 確定</span>':'';}
 function setText(el,text){if(el.textContent!==text)el.textContent=text;}
 function actionStatus(el,text,error=false){el.dataset.error=String(error);setText(el,text);}
 function button(action,text){const b=document.createElement('button');b.type='button';b.draggable=false;b.dataset.lessonAction=action;b.textContent=text;return b;}
@@ -32,7 +32,7 @@ function decorateGroup(card,group){
   const title=`連結した全${keys.length}コマを`+(field==='fixed'?(on?'未確定に戻す':'確定する'):(on?'準備未に戻す':'準備済みにする'));
   if(b){b.disabled=!loaded||pending.has('group|'+group.id);b.setAttribute('aria-pressed',state);b.title=title;b.setAttribute('aria-label',title+(mixed?'（現在は一部のみ設定済み）':''));setText(b,!loaded?'読込中…':field==='fixed'?(on?'🔒 確定':mixed?'🔓 一部確定':'🔓 未確定'):(on?'✓ 準備済':mixed?'◐ 一部準備':'○ 準備未'));}
  }
- const label=actions.querySelector('.group-fixed-status');if(label){label.dataset.state=fixed;label.title=fixed==='true'?'連結全体の予定は確定しています':fixed==='mixed'?'一部のみ確定しています':'予定は変更の可能性があります';setText(label,fixed==='true'?'🔒 確定':fixed==='mixed'?'🔓 一部確定':'🔓 未確定');}
+ const label=actions.querySelector('.group-fixed-status');if(label){label.dataset.state=fixed;label.title=fixed==='true'?'連結全体の予定は確定しています':fixed==='mixed'?'一部のみ確定しています':'この連結授業は未確定です';setText(label,fixed==='true'?'🔒 確定':fixed==='mixed'?'🔓 一部確定':'🔓 未確定');}
  card.classList.toggle('is-ready',prepared==='true');card.classList.toggle('hide-ready-card',!!document.getElementById('hideReadyToggle')?.checked&&prepared==='true');
 }
 async function actGroup(b,host){
@@ -53,11 +53,23 @@ function decorate(){
   const keys=window.LinkedSchedule?.keys(card)||[key],many=keys.length>1;
   if(many){
    const on=keys.every(isFixed),some=keys.some(isFixed);let summary=card.querySelector(':scope > .linked-fixed-summary');
-   if(fixedLoaded){if(!summary){summary=document.createElement('span');summary.className='lesson-fixed-badge linked-fixed-summary';card.appendChild(summary);}summary.classList.toggle('is-fixed',on);setText(summary,on?'🔒 確定':some?'一部確定・未確定のコマは変更の可能性あり':'予定は変更の可能性あり');}
+   if(fixedLoaded){
+    const text=on?'🔒 確定':some&&staff()?'一部確定':'';
+    if(!text)summary?.remove();
+    else{
+     if(!summary){summary=document.createElement('span');summary.className='lesson-fixed-badge linked-fixed-summary';card.appendChild(summary);}
+     summary.classList.toggle('is-fixed',on);setText(summary,text);
+    }
+   }
    if(staff()){card.classList.toggle('has-fixed-control',admin());card.classList.toggle('is-ready',keys.every(isReady));card.classList.toggle('hide-ready-card',!!document.getElementById('hideReadyToggle')?.checked&&keys.every(isReady));}
    return;
   }
-  let label=card.querySelector('.lesson-fixed-badge');if(fixedLoaded){if(!label)card.insertAdjacentHTML('beforeend',badge(key));else if(label.classList.contains('is-fixed')!==isFixed(key))label.outerHTML=badge(key);}
+  const label=card.querySelector(':scope > .lesson-fixed-badge');
+  if(fixedLoaded){
+   if(!isFixed(key))label?.remove();
+   else if(!label)card.insertAdjacentHTML('beforeend',badge(key));
+   else if(!label.classList.contains('is-fixed')||label.classList.contains('linked-fixed-summary'))label.outerHTML=badge(key);
+  }
   if(!staff())return;
   if(card.closest('#gridWrap,body.compact-whole-schedule #schedule'))for(const line of card.children){if(line.matches('strong,div:not(.lesson-list-actions),.lesson-fixed-badge'))line.title=line.textContent;}
   let actions=card.querySelector('.lesson-list-actions');
@@ -80,7 +92,7 @@ function decorate(){
  document.dispatchEvent(new Event('lesson-fixed-updated'));
 }
 // Details show status only; fixed controls live on the schedule cards.
-async function editor(key,host){if(!host)return;await ready;host.querySelector('.lesson-fixed-editor')?.remove();if(!fixedLoaded)return;const box=document.createElement('span');box.className='lesson-fixed-editor';box.innerHTML=badge(key);host.appendChild(box);}
+async function editor(key,host){if(!host)return;await ready;host.querySelector('.lesson-fixed-editor')?.remove();const content=fixedLoaded?badge(key):'';if(!content)return;const box=document.createElement('span');box.className='lesson-fixed-editor';box.innerHTML=content;host.appendChild(box);}
 async function act(b){
  const action=b.dataset.lessonAction;
  if(action==='fix-date'){

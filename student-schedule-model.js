@@ -41,13 +41,13 @@
     if(value.confirmedDay&&count>0)return{label:'授業あり',tone:'lessons',partial:false};
     if(value.confirmedDay&&value.specialLabel)return{label:String(value.specialLabel),tone:'notice',partial:false};
     if(value.confirmedDay)return{label:'OFF（授業なし）',tone:'off',partial:false};
-    if(value.privatePending&&count>0)return{label:'授業あり・現在調整中（確定した授業のみ表示）',tone:'pending',partial:true};
-    if(value.privatePending)return{label:'現在調整中',tone:'pending',partial:true};
-    if(count>0)return{label:'授業あり',tone:'lessons',partial:false};
+    // The publication boundary still controls which lessons are supplied by the caller.
+    if(count>0)return{label:'授業あり',tone:'lessons',partial:!!value.privatePending};
+    if(value.privatePending)return{label:'',tone:'neutral',partial:true};
     if(value.specialLabel)return{label:String(value.specialLabel),tone:'notice',partial:false};
     const empty=String(value.emptyLabel||'').trim();
     if(empty==='OFF')return{label:'OFF（授業なし）',tone:'off',partial:false};
-    return{label:empty||'予定を確認できません',tone:empty==='現在調整中'||empty==='未定'?'pending':'unknown',partial:true};
+    return{label:'',tone:'neutral',partial:true};
   }
 
   function homework(text,limit=88){

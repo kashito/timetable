@@ -35,6 +35,6 @@ class AiGuideTest(unittest.TestCase):
 
         guide = json.loads((root / "ai-guide.json").read_text(encoding="utf-8"))
         rules = {item["id"]: item for item in guide["display_rules"]}
-        self.assertIn("student-currently-adjusting-private-window", rules)
-        self.assertIn("student-currently-adjusting-empty-day", rules)
-        self.assertTrue(any(item["question"].startswith("生徒・保護者画面で「現在調整中」") for item in guide["faq"]))
+        self.assertIn("student-schedule-private-window", rules)
+        self.assertIn("schedule-change-note", rules)
+        self.assertTrue(any(item["id"] == "schedule-change-note-meaning" for item in guide["faq"]))

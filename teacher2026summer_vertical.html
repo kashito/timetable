@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ja">
-<head><script src="staff-auth.js?v=20261204-placement-confirm" data-staff="required"></script><script src="workspace-ui.js?v=20261106-withdrawal"></script><link rel="stylesheet" href="homework-editor.css?v=20261107-mobile-details"><script defer src="homework-editor.js?v=20261107-mobile-details"></script><script src="lesson-groups.js?v=20260916-r53"></script><script src="linked-schedule.js?v=20261014-resize-boundaries"></script><script src="history-window.js?v=20260915-r50"></script><script src="student-schedule-model.js?v=20261003-teacher-status"></script><script src="schedule-confirmed.js?v=20261003-teacher-status"></script>
+<head><script src="staff-auth.js?v=20261204-placement-confirm" data-staff="required"></script><script src="workspace-ui.js?v=20261106-withdrawal"></script><link rel="stylesheet" href="homework-editor.css?v=20261107-mobile-details"><script defer src="homework-editor.js?v=20261107-mobile-details"></script><script src="lesson-groups.js?v=20260916-r53"></script><script src="linked-schedule.js?v=20261014-resize-boundaries"></script><script src="history-window.js?v=20260915-r50"></script><script src="student-schedule-model.js?v=20261208-quiet-schedule"></script><script src="schedule-confirmed.js?v=20261003-teacher-status"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>講師縦2026</title>
@@ -343,7 +343,8 @@ body.teacher-vertical-page #schedule{
 
 </style>
 <style>.public-warning{display:inline-block;margin-left:8px;color:#dc2626!important;font-weight:950;font-size:12px}</style>
-<link rel="stylesheet" href="workspace-ui.css?v=20260912-r24"><script defer src="lesson-fixed.js?v=20260913-r28"></script><link rel="stylesheet" href="quick-controls.css?v=20260917-r55-ready"><link rel="stylesheet" href="attendance-minutes.css?v=20261208"><script defer src="attendance-minutes.js?v=20261208"></script><script defer src="attendance-actions.js?v=20260921-unknown"></script><link rel="stylesheet" href="lesson-group.css?v=20260913-r28"><link rel="stylesheet" href="calendar-events.css?v=20260912-r17"><link rel="stylesheet" href="shared-notes.css?v=20261002-links"><script defer src="shared-note-view.js?v=20261002-links"></script><script defer src="shared-notes.js?v=20261107-mobile-details"></script><script defer src="lesson-placement.js?v=20260912-r21"></script><link rel="stylesheet" href="student-contacts.css?v=20260912-r24"><script defer src="student-contacts.js?v=20260912-r24"></script><link rel="stylesheet" href="presence.css?v=20260915-r45"><script defer src="presence.js?v=20260915-r45"></script><script defer src="staff-contacts.js?v=20260917-r55-ready"></script><script defer src="group-schedule-actions.js?v=20260920-linked-create"></script><link rel="stylesheet" href="lesson-detail-common.css?v=20261107-mobile-details"><script defer src="lesson-detail-layout.js?v=20261107-mobile-details"></script><script defer src="single-lesson-teacher.js?v=20261119"></script><link rel="stylesheet" href="teacher-todos.css?v=20261107-todo-overview"><script defer src="teacher-todo-entry.js?v=20261205-admin-todos"></script><script defer src="lesson-participant-count.js?v=20261120"></script></head>
+<link rel="stylesheet" href="workspace-ui.css?v=20260912-r24"><script defer src="lesson-fixed.js?v=20261208-quiet-schedule"></script><link rel="stylesheet" href="quick-controls.css?v=20260917-r55-ready"><link rel="stylesheet" href="attendance-minutes.css?v=20261208"><script defer src="attendance-minutes.js?v=20261208"></script><script defer src="attendance-actions.js?v=20260921-unknown"></script><link rel="stylesheet" href="lesson-group.css?v=20260913-r28"><link rel="stylesheet" href="calendar-events.css?v=20260912-r17"><link rel="stylesheet" href="shared-notes.css?v=20261002-links"><script defer src="shared-note-view.js?v=20261002-links"></script><script defer src="shared-notes.js?v=20261107-mobile-details"></script><script defer src="lesson-placement.js?v=20260912-r21"></script><link rel="stylesheet" href="student-contacts.css?v=20260912-r24"><script defer src="student-contacts.js?v=20260912-r24"></script><link rel="stylesheet" href="presence.css?v=20260915-r45"><script defer src="presence.js?v=20260915-r45"></script><script defer src="staff-contacts.js?v=20260917-r55-ready"></script><script defer src="group-schedule-actions.js?v=20260920-linked-create"></script><link rel="stylesheet" href="lesson-detail-common.css?v=20261107-mobile-details"><script defer src="lesson-detail-layout.js?v=20261107-mobile-details"></script><script defer src="single-lesson-teacher.js?v=20261119"></script><link rel="stylesheet" href="teacher-todos.css?v=20261107-todo-overview"><script defer src="teacher-todo-entry.js?v=20261205-admin-todos"></script><script defer src="lesson-participant-count.js?v=20261120"></script><style>.schedule-change-note{margin:6px 0 10px;color:#526075;font-size:.8125rem;font-weight:400;line-height:1.5}</style>
+</head>
 <body data-mode="teacher" class="teacher-vertical-page">
 
 <header class="topbar">
@@ -364,12 +365,13 @@ body.teacher-vertical-page #schedule{
 </details>
 <section id="statusBar" class="statusbar">Excelデータを読み込んでいます…</section>
 <section class="legend panel"><span><i class="dot lesson"></i>授業</span><span><i class="dot exercise"></i>演習</span><span><i class="dot support"></i>補習</span><span><i class="dot test"></i>テスト</span><span><i class="dot special"></i>休み・キャンプ・OFF</span></section>
+<p class="schedule-change-note">スケジュールに変更が入る可能性があります</p>
 <section id="schedule" class="schedule"></section>
 </main>
 <div id="modal" class="modal hidden" aria-hidden="true"><div class="modal-card"><button id="modalClose" class="modal-close">×</button><div id="modalBody"></div></div></div>
 <script src="karte-notifications.js?v=20260910-r1"></script>
 <script src="teacher-ng-guard.js?v=20260910-r1"></script>
-<script src="school-holidays.js?v=20260912-r23"></script>
+<script src="school-holidays.js?v=20261208-quiet-schedule"></script>
 <script src="timetable-app.js?v=20261120-participant-count" onerror="document.getElementById('statusBar').textContent='時間割の表示用ファイルを読み込めません。更新ZIPの timetable-app.js をアップロードしてから、Ctrl＋F5で再読み込みしてください。'"></script>
 
 
@@ -1368,7 +1370,6 @@ async function saveOpsAndClose(){
     const rawLessons=visibleLessonRows();
     const lessons=LinkedSchedule.merge(rawLessons);
     // 授業データが存在しない日も抜け落ちないよう、日付を連続生成する。
-    // 授業がない日も、調整中・未定・休講日の案内を表示する。
     const dateSet=new Set();
     try{ rows.forEach(r=>{ if(r && r.date) dateSet.add(r.date); }); }catch(e){}
     const actualDates=[...dateSet].filter(Boolean).sort();
@@ -1405,9 +1406,10 @@ async function saveOpsAndClose(){
       const dayState=StudentScheduleModel.dayState({eventCount:publicLessons.length,privatePending,todayFinalizedAsOff,confirmedDay,schoolHoliday,specialLabel:specialLabel(special),emptyLabel:SchoolHolidays.emptyDayLabel(d)});
       html+=`<section class="teacher-mobile-day${schoolHoliday?' is-school-holiday':''}" data-mobile-date="${esc2(d)}"><div class="teacher-mobile-day-title"><span>${esc2(fmtDate(d))}${schoolHoliday?'<b class="school-holiday-label">休講日</b>':''}</span><small>${esc2(summary)}</small></div><div class="ce-day-events" data-calendar-date="${esc2(d)}"></div>`;
       html+=ngHtml(d);
-      html+=`<div class="teacher-mobile-day-state state-${esc2(dayState.tone)}">${esc2(dayState.label)}</div>`;
-      if(special){
-        html+=`<div class="teacher-mobile-special">${esc2(displayDayType(special.dayType,d))}${special.note?`<div style="font-size:12px;font-weight:600;margin-top:4px">${esc2(special.note)}</div>`:''}</div>`;
+      if(dayState.label)html+=`<div class="teacher-mobile-day-state state-${esc2(dayState.tone)}">${esc2(dayState.label)}</div>`;
+      const specialText=special?displayDayType(special.dayType,d):'';
+      if(specialText||special?.note){
+        html+=`<div class="teacher-mobile-special">${esc2(specialText)}${special.note?`<div style="font-size:12px;font-weight:600;margin-top:4px">${esc2(special.note)}</div>`:''}</div>`;
       }
       let prevEnd=null;
       dayLessons.forEach(r=>{
@@ -1572,16 +1574,17 @@ async function saveOpsAndClose(){
       const hasCard=!!day.querySelector('.teacher-mobile-card,.lesson-card,.schedule-card,[data-start][data-end]');
       const hasTime=/\d{1,2}:\d{2}\s*[〜~\-–]\s*\d{1,2}:\d{2}/.test(day.textContent||'');
       // renderTeacherMobile() がすでに OFF / 休講等を表示している日は重複OFFを追加しない。
-      const hasSpecial=!!day.querySelector('.teacher-mobile-special');
+      const hasSpecial=!!day.querySelector('.teacher-mobile-special,.teacher-mobile-day-state');
       const duplicateOff=day.querySelector('.teacher-mobile-off');
       if(hasSpecial && duplicateOff) duplicateOff.remove();
       const hasAllDayNg=/終日NG/.test(day.textContent||'');
       if(!hasCard && !hasTime && !hasSpecial && !hasAllDayNg){
         let off=day.querySelector('.teacher-mobile-off');
-        if(!off){
+        const label=SchoolHolidays.emptyDayLabel(date);
+        if(!off&&label){
           off=document.createElement('div');
           off.className='teacher-mobile-off';
-          off.textContent=SchoolHolidays.emptyDayLabel(date);
+          off.textContent=label;
           off.style.cssText='margin:5px 3px 8px;padding:2px 0;border:0;background:transparent;font-weight:700;color:#b8bec7;';
           day.appendChild(off);
         }

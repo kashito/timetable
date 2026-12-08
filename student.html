@@ -6,7 +6,7 @@
 <title>生徒個人2026</title>
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="student-attachments.js?v=20260910-r5"></script>
-<script src="student-schedule-model.js?v=20261002-confirmed-off"></script>
+<script src="student-schedule-model.js?v=20261208-quiet-schedule"></script>
 <style>
 :root{
   --ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--bg:#f8fafc;--white:#fff;
@@ -352,7 +352,8 @@ window.SharedClassState=(()=>{
 <style id="student-to-teacher-upload-v65">
 .student-send-box{margin-top:14px;padding:13px;border-radius:12px;background:#f0fdf4;border:1px solid #bbf7d0}.student-send-box strong{display:block;margin-bottom:8px}.student-send-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.student-send-row input[type=file]{flex:1;min-width:210px}.student-send-btn{border:0;border-radius:9px;padding:9px 13px;background:#15803d;color:#fff;font-weight:900;cursor:pointer}.student-send-status{display:block;margin-top:7px;font-weight:800}.attachment-source{font-size:11px;margin-right:5px;padding:2px 6px;border-radius:999px;background:#e2e8f0;color:#475569;font-weight:900}
 </style>
-<link rel="stylesheet" href="workspace-ui.css?v=20260912-r24"><link rel="stylesheet" href="student-homework-hub.css?v=20261006-homework"><script defer src="student-homework-hub.js?v=20261019-deadline-time"></script><link rel="stylesheet" href="lesson-invitations.css?v=20261003-invites"><script defer src="lesson-fixed.js?v=20260913-r28"></script><link rel="stylesheet" href="student-participation.css?v=20260912-r22"><link rel="stylesheet" href="lesson-group.css?v=20260913-r28"><link rel="stylesheet" href="calendar-events.css?v=20260920-events-group"><link rel="stylesheet" href="student-contacts.css?v=20260914-r41"><script defer src="student-contacts.js?v=20260914-r41"></script><link rel="stylesheet" href="student-header.css?v=20260914-r39"><script defer src="student-header.js?v=20260914-r39"></script><script defer src="student-notices.js?v=20260914-r39"></script><link rel="stylesheet" href="test-results.css?v=20260916-r54-ready"><script defer src="student-test-notices.js?v=20260916-r52"></script></head>
+<link rel="stylesheet" href="workspace-ui.css?v=20260912-r24"><link rel="stylesheet" href="student-homework-hub.css?v=20261006-homework"><script defer src="student-homework-hub.js?v=20261019-deadline-time"></script><link rel="stylesheet" href="lesson-invitations.css?v=20261003-invites"><script defer src="lesson-fixed.js?v=20261208-quiet-schedule"></script><link rel="stylesheet" href="student-participation.css?v=20260912-r22"><link rel="stylesheet" href="lesson-group.css?v=20260913-r28"><link rel="stylesheet" href="calendar-events.css?v=20260920-events-group"><link rel="stylesheet" href="student-contacts.css?v=20260914-r41"><script defer src="student-contacts.js?v=20260914-r41"></script><link rel="stylesheet" href="student-header.css?v=20260914-r39"><script defer src="student-header.js?v=20260914-r39"></script><script defer src="student-notices.js?v=20260914-r39"></script><link rel="stylesheet" href="test-results.css?v=20260916-r54-ready"><script defer src="student-test-notices.js?v=20260916-r52"></script><style>.schedule-change-note{margin:6px 0 10px;color:#526075;font-size:.8125rem;font-weight:400;line-height:1.5}</style>
+</head>
 <body>
 <div class="app">
   <header class="student-header" id="studentHeader">
@@ -385,6 +386,7 @@ window.SharedClassState=(()=>{
   <div class="legend">
     <span>📘 授業</span><span>🧩 補習</span><span>休み・キャンプ・OFF</span>
   </div>
+<p class="schedule-change-note">スケジュールに変更が入る可能性があります</p>
   <main id="schedule"></main>
 </div>
 
@@ -404,7 +406,7 @@ window.SharedClassState=(()=>{
   </div>
 </dialog>
 
-<script src="school-holidays.js?v=20260912-r23"></script>
+<script src="school-holidays.js?v=20261208-quiet-schedule"></script>
 <script>
 (() => {
   'use strict';
@@ -906,7 +908,7 @@ window.SharedClassState=(()=>{
 
     // Always show the full Summer Course 2026 period.
     // Even when a date has no row in Excel at all, it is still shown.
-    // Empty days distinguish pending schedules from designated school holidays.
+    // Empty dates stay visible without adding a tentative status.
     const availableDates = [...new Set(rows.map(r => r.date).filter(Boolean))].sort();
     const japanNow = japanClock();
     const today = japanNow.date;
@@ -956,11 +958,11 @@ window.SharedClassState=(()=>{
       });
       html += `<section class="day-group${isOffDay ? ' has-off-day' : ''}${specialClassName}${schoolHoliday ? ' is-school-holiday' : ''}" data-date="${esc(date)}">
         <div class="day-title${date===today?' is-today':''}"><span class="day-title-date">${esc(date.slice(5).replace('-','/'))}（${dayName(date)}）${schoolHoliday?'<b class="school-holiday-label">休講日</b>':''}</span></div>
-        <div class="day-overview">
-          <strong class="day-state state-${esc(dayState.tone)}">${esc(dayState.label)}</strong>
+        ${dayState.label||dayMeetingStart||dayGaps.length?`<div class="day-overview">
+          ${dayState.label?`<strong class="day-state state-${esc(dayState.tone)}">${esc(dayState.label)}</strong>`:''}
           ${dayMeetingStart&&dayMeetingEnd?`<div class="day-times"><span>教室に来る <strong>${esc(dayMeetingStart)}</strong></span><span>終了 <strong>${esc(dayMeetingEnd)}</strong></span></div>`:''}
           ${dayGaps.length?`<div class="day-gaps">${dayGaps.map(gap=>gapMarkup(gap,'day-gap-summary')).join('')}</div>`:''}
-        </div>
+        </div>`:''}
         <div class="ce-day-events" data-calendar-date="${esc(date)}"></div>`;
 
       // 特別日（サマーキャンプ・休講日など）の表示と、同日に入っている授業表示は両立させる。
@@ -976,7 +978,7 @@ window.SharedClassState=(()=>{
       }
 
       if (selectedStudent && studentEvents.length === 0) {
-        // 予定なし・調整中・当日午前6時以降のOFFは、日付直下の要約に一度だけ表示する。
+        // OFF などの表示は日付直下の要約に任せる。
       } else if (visibleEvents.length === 0 && studentEvents.length > 0 && !todayFinalizedAsOff && !confirmedDay) {
         // Student has a class, but current optional filters hide it.
         html += `<div class="empty">絞り込み条件に一致する予定はありません。</div>`;

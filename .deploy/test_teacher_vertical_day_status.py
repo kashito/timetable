@@ -11,7 +11,7 @@ class TeacherVerticalDayStatusTests(unittest.TestCase):
         cls.source = (ROOT / "teacher2026summer_vertical.html").read_text(encoding="utf-8")
 
     def test_reuses_student_day_status_rules_and_publication_settings(self):
-        self.assertIn("student-schedule-model.js?v=20261003-teacher-status", self.source)
+        self.assertIn("student-schedule-model.js?v=20261208-quiet-schedule", self.source)
         self.assertIn("schedule-confirmed.js?v=20261003-teacher-status", self.source)
         self.assertIn("ScheduleConfirmed.loadSettings(true)", self.source)
         self.assertIn("StudentScheduleModel.dayState", self.source)

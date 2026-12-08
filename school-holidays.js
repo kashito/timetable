@@ -16,12 +16,11 @@ async function load(force){
   return loadPromise;
 }
 function isHoliday(date){return !!holidays[normDate(date)];}
-// Calendar-day comparison in Japan; midnight and month boundaries do not change the 14-day window.
+// Past days and registered school holidays retain their OFF label.
 function emptyDayLabel(date){
   const d=normDate(date),today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'});
   if(isHoliday(d)||d<today)return 'OFF';
-  const days=(Date.parse(d+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000;
-  return days>=0&&days<=14?'現在調整中':'未定';
+  return '';
 }
 async function set(date,enabled){
   const d=normDate(date); if(!d)throw new Error('日付が不正です');
