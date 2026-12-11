@@ -34,5 +34,43 @@ class KarteLoadingTests(fixture.LessonCreationTests):
             code,j=self.request('lesson_record_api.php?action=list_context&keys='+urllib.parse.quote(json.dumps(keys)));self.assertEqual(code,400,j)
         code,j=self.request('lesson_record_api.php?includeTiming=1');self.assertEqual(code,200,j);self.assertNotIn('attendance',j);self.assertIn(group['key'],j['timings']);self.assertEqual(self.snapshot(),before)
 
+    def test_karte_timeline_filters_shells_and_keeps_group_content(self):
+        groups={}; rows=[]; records={}; files=[]; states={}
+        for i,name in enumerate(('出欠のみ','共通記録','元カルテあり','元資料あり','旧形式')):
+            a=fixture.row(4); b=fixture.row(5)
+            for index,row in enumerate((a,b)):
+                row.update({'クラス':name,'科目':'数学','_追加ID':f'{i}-{index}','_sourceKey':f'ADD:{i}-{index}'})
+                rows.append(row)
+            gid=f'{i:024x}'; group='GROUP:'+gid
+            groups[gid]=dict(id=gid,key=group,active=True,sources=[a['_sourceKey'],b['_sourceKey']],snapshot=[a,b])
+            if i!=4:records[group]=dict(eventKey=group,memo='共通カルテ' if i==1 else '')
+            if i in (0,2,3,4):records[fixture.key(a)]=dict(eventKey=fixture.key(a),memo='元カルテの本文' if i in (2,4) else '  ')
+            states[fixture.key(b)]={'attendance':{'架空生徒':'出席'},'attendanceMinutes':{'架空生徒':8}}
+            if i==3:files.append(dict(id='fake-file',key=fixture.key(a),name='架空資料'))
+        records.update({
+            'standalone-prep':dict(eventKey='standalone-prep',dueHomework='予習'),
+            'standalone-reply':dict(eventKey='standalone-reply',replies=[dict(id='r',text='返信')]),
+            'standalone-material':dict(eventKey='standalone-material',memo=''),
+            'standalone-empty':dict(eventKey='standalone-empty',memo=' ',homeworkChecks={'x':True}),
+            'standalone-same-date':dict(eventKey='standalone-same-date',className='共通記録',date=rows[0]['日付'],memo='別個の記録'),
+        })
+        files.append(dict(id='solo-file',key='standalone-material',name='架空資料'))
+        self.write('added_lessons.json',rows);self.write('lesson_groups.json',groups);self.write('class_state.json',states)
+        self.write('lesson_records.json',records);self.write('student_attachments.json',files);before=self.snapshot()
+        path='lesson_record_api.php?action=karte_list&includeTiming=1'
+        self.assertEqual(self.request(path,client=self.client())[0],401)
+        code,result=self.request(path);self.assertEqual(code,200,result); index=result['records']
+        key=lambda i: 'GROUP:'+f'{i:024x}'
+        self.assertEqual(set(index),{*[key(i) for i in range(1,5)],'standalone-prep','standalone-reply','standalone-material','standalone-same-date'})
+        self.assertEqual(index[key(1)]['slot'],'⑤⑥');self.assertEqual(index[key(1)]['subject'],'数学')
+        self.assertTrue(index[key(2)]['_karteHasArchive']);self.assertTrue(index[key(3)]['_karteHasFiles'])
+        self.assertTrue(index[key(4)]['_karteHasArchive']);self.assertTrue(index['standalone-material']['_karteHasFiles'])
+        code,group=self.request('lesson_group_api.php?action=detail&id='+f'{0:024x}')
+        self.assertEqual(code,200,group);self.assertEqual(group['members'][1]['state']['attendance']['架空生徒'],'出席')
+        self.assertEqual(group['members'][1]['state']['attendanceMinutes']['架空生徒'],8)
+        self.assertEqual(self.snapshot(),before)
+        code,raw=self.request('lesson_record_api.php?includeTiming=1');self.assertEqual(code,200,raw)
+        self.assertIn('standalone-empty',raw['records']);self.assertIn(key(0),raw['records'])
+
 for name in vars(fixture.LessonCreationTests):
     if name.startswith('test_'):setattr(KarteLoadingTests,name,None)

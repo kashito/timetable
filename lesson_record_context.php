@@ -20,6 +20,49 @@ function recordLessonTimings($records){
  }
  return $out;
 }
+// A saved attendance/check shell belongs to lesson detail, not the Karte timeline.
+function recordKarteContent($record){
+ foreach(['memo','homework','dueHomework'] as $field)if(trim((string)($record[$field]??''))!=='')return true;
+ foreach($record['replies']??[] as $reply)if(trim((string)($reply['text']??''))!=='')return true;
+ return false;
+}
+function recordKarteArchiveContent($record){
+ foreach(['sourceRecords','recordHistory'] as $field)foreach($record[$field]??[] as $old)if(recordKarteContent($old)||recordKarteArchiveContent($old))return true;
+ return false;
+}
+function recordKarteList($records,$raw){
+ $rows=policyRows();$attachments=[];
+ foreach(readJsonStrict(__DIR__.'/data/student_attachments.json') as $file){
+  $key=(string)($file['key']??'');if($key!==''&&strpos($key,'HOMEWORK:')!==0)$attachments[canonicalLessonKey($key)]=true;
+ }
+ foreach(lessonGroups() as $group){
+  if(empty($group['active']))continue;
+  $key=$group['key'];$members=groupRows($group,$rows);if(!$members)continue;
+  $files=isset($attachments[$key]);$hasRecord=isset($records[$key]);
+  foreach($members as $row){
+   $memberKey=canonicalLessonKey(policyKey($row));
+   $files=$files||isset($attachments[$memberKey]);$hasRecord=$hasRecord||isset($raw[$memberKey]);
+   unset($records[$memberKey]);
+  }
+  if(!$hasRecord&&!$files)continue;
+  $record=$records[$key]??commonGroupRecord($group,$raw,$members);
+  $summary=groupSummary($group,$members);
+  $records[$key]=array_replace($record,[
+   '_revision'=>recordRevision($record),'eventKey'=>$key,'groupId'=>$group['id'],'date'=>$summary['date'],
+   'slot'=>$summary['slots'],'className'=>$summary['className'],'teacher'=>$summary['teacher'],
+   'room'=>$summary['room'],'subject'=>$members[0]['科目']??($record['subject']??''),
+  ]);
+  if($files)$attachments[$key]=true;
+ }
+ foreach($records as $key=>&$record){
+  $hasArchive=recordKarteArchiveContent($record);$hasFiles=isset($attachments[$key]);
+  if(!recordKarteContent($record)&&!$hasArchive&&!$hasFiles){unset($records[$key]);continue;}
+  $record['_revision']=$record['_revision']??recordRevision($record);
+  $record['_karteHasArchive']=$hasArchive;
+  $record['_karteHasFiles']=$hasFiles;
+ }unset($record);
+ return $records;
+}
 // Read-only attendance summary for the authenticated record list.
 function recordAttendanceContext($records){
  $dir=__DIR__.'/data';$states=readJsonStrict($dir.'/class_state.json');

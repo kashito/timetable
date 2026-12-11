@@ -26,11 +26,16 @@ function cleanText($v){ return trim((string)$v); }
 
 if($_SERVER['REQUEST_METHOD']==='GET'){
   if(($_GET['action']??'')==='previous_homework'){staffRequire();require_once __DIR__.'/recording_context.php';echo json_encode(['ok'=>true]+(!empty($_GET['student'])||($_GET['scope']??'')==='personal'?recordingPreviousHomework((string)($_GET['key']??''),null,(string)($_GET['student']??'')):recordingSharedHomework((string)($_GET['key']??''))),JSON_UNESCAPED_UNICODE);exit;}
-  $all=groupRecordList(currentLessonEntries(readRecords($file)));
+  $raw=currentLessonEntries(readRecords($file));$all=groupRecordList($raw);
   if(($_GET['action']??'')==='list_context'){
    $keys=json_decode((string)($_GET['keys']??'[]'),true);if(!is_array($keys)||array_values($keys)!==$keys||count($keys)>100)staffFail('取得するカルテは100件以内で指定してください',400);
    $chosen=[];foreach($keys as $key){if(!is_string($key))staffFail('カルテの指定が不正です',400);if(isset($all[$key]))$chosen[$key]=$all[$key];}
    require_once __DIR__.'/lesson_record_context.php';echo json_encode(['ok'=>true,'attendance'=>recordAttendanceContext($chosen)],JSON_UNESCAPED_UNICODE);exit;
+  }
+  if($getAction==='karte_list'){
+   require_once __DIR__.'/lesson_record_context.php';
+   $records=homeworkDecorateRecords(recordKarteList($all,$raw));
+   echo json_encode(['ok'=>true,'records'=>(object)$records,'timings'=>(object)recordLessonTimings($records)],JSON_UNESCAPED_UNICODE);exit;
   }
   foreach($all as &$item)$item['_revision']=recordRevision($item);unset($item);
   if(($_GET['action']??'')==='homework'){$all=groupRecordList($all,true);foreach($all as $k=>$r){$all[$k]=['homework'=>(string)($r['homework']??''),'dueHomework'=>(string)($r['dueHomework']??'')];} echo json_encode(['ok'=>true,'records'=>$all],JSON_UNESCAPED_UNICODE);exit;}

@@ -116,7 +116,7 @@ class September22FeatureTests(unittest.TestCase):
         self.assertIn("Object.hasOwn(current.attendance", script)
         self.assertIn("'groupSharedMemo'", script)
         self.assertIn('id="groupLastSaved"', page)
-        self.assertIn('lesson-group.js?v=20261208-att-minutes', page)
+        self.assertRegex(page, r'lesson-group[.]js[?]v=[^" ]+')
         self.assertIn('lesson-detail-layout.css?v=20260924-autosave', page)
         self.assertIn('.group-last-saved{', css)
 

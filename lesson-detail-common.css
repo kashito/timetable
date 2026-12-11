@@ -58,3 +58,16 @@
  .lesson-detail-mobile .attendance-bulk-actions{display:flex!important;flex-direction:row!important;flex-wrap:wrap;gap:8px!important}
  .lesson-detail-mobile .attendance-bulk-actions button{flex:1 1 120px;white-space:normal}
 }
+/* Entry links precede the first form field on single, linked and generator views. */
+.lesson-detail-shortcuts{display:flex;flex:none;flex-wrap:wrap;gap:8px;padding:10px 12px;margin:0 0 12px;border:1px solid #cfdee8;border-radius:10px;background:#f5f9fc;box-sizing:border-box}
+.lesson-detail-shortcuts[hidden]{display:none!important}
+.lesson-detail-shortcuts>a.ws-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;margin:0;border:1px solid #9bbacf;border-radius:8px;font:700 14px/1.35 system-ui,sans-serif;color:#174765;background:#fff;text-align:center;text-decoration:none}
+.lesson-detail-shortcuts>a.ws-button:first-child{background:#e7f3fc}
+.lesson-detail-shortcuts>a.ws-button:focus-visible{outline:3px solid #246795;outline-offset:2px}
+.lesson-detail-single .teacher-ops-head+.lesson-detail-shortcuts{margin:0 12px 6px}
+.lesson-detail-generator .modal-head+.lesson-detail-shortcuts{margin-top:4px}
+.lesson-detail-placement>summary{font-weight:700;cursor:pointer;margin-bottom:8px}
+.lesson-detail-generator .lesson-detail-placement>.form-grid{padding:0;margin:0;border:0}
+.lesson-detail-message-input>label{display:block;font-weight:700}
+.lesson-detail-mobile .group-main-column>:is(.lesson-detail-card,.ws-panel){min-width:0}
+@media(max-width:600px){.lesson-detail-shortcuts{padding:6px;gap:6px}.lesson-detail-shortcuts>a.ws-button{flex:1 1 135px;padding:6px 8px;min-width:0}}

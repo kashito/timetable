@@ -1,5 +1,20 @@
 (()=>{'use strict';
 const $=(root,selector)=>root.querySelector(selector);
+const linksState=new WeakMap(),generatorPlacement=new WeakMap();
+function shortcuts(scope,anchor,recordLink,key){
+ if(!scope||!anchor||!recordLink||!key)return;
+ let nav=linksState.get(scope);
+ if(!nav||!nav.isConnected){nav=document.createElement('nav');nav.className='lesson-detail-shortcuts';nav.setAttribute('aria-label','この授業のショートカット');anchor.after(nav);linksState.set(scope,nav);}
+ const score=document.createElement('a');score.href='test_results.html?new=1&key='+encodeURIComponent(key);score.textContent='テストの成績を記入';
+ recordLink.textContent='この授業のカルテを見る';recordLink.classList.add('ws-button');score.className='ws-button';nav.replaceChildren(recordLink,score);nav.hidden=false;
+}
+function placementFold(title){
+ const fold=document.createElement('details'),summary=document.createElement('summary');summary.textContent=title;fold.className='ws-panel lesson-detail-placement';fold.append(summary);return fold;
+}
+function generatorShortcuts(key){
+ const modal=document.getElementById('modal'),record=document.querySelector('#generatorDetailLinks a[href^="lesson_records.html"]');
+ if(modal)shortcuts(modal,$(modal,'.modal-head'),record,key);
+}
 function heading(section,title,step){
  let h=$(section,':scope > h3, :scope > h2, :scope > .group-section-title, :scope > .record-headline');
  if(h?.classList.contains('record-headline')){const link=h.querySelector('a');if(link)section.append(link);}
@@ -59,30 +74,55 @@ function single(modal){
  const record=$(body,'.record-sec'),attendance=$(body,'.attSel')?.closest('.ops-sec')||$(body,'.attendance-bulk-actions')?.closest('.ops-sec'),message=$(body,'#publicNote')?.closest('.ops-sec'),teacher=$(body,'#teacherMemo')?.closest('.ops-sec');
  const main=document.createElement('div'),reference=document.createElement('div'),columns=document.createElement('div');columns.className='group-detail-columns';main.className='group-main-column';reference.className='group-reference-column';
  if(attendance){heading(attendance,'出欠を記録',1);main.append(attendance);}
- if(record){splitRecord(record,{due:'#lessonDueHomework',memo:'#lessonRecordMemo',next:'#lessonHomework'});main.append(record);}
+ if(record){shortcuts(modal,$(modal,'.teacher-ops-head'),$(record,'.record-list-mini-link'),$(record,'[data-recording-key]')?.dataset.recordingKey);splitRecord(record,{due:'#lessonDueHomework',memo:'#lessonRecordMemo',next:'#lessonHomework'});main.append(record);}
  if(teacher){teacherPanel(teacher,$(teacher,'#teacherMemo'));main.append(teacher);}
- if(message){heading(message,'生徒へのメッセージ・資料',6);main.append(message);}
+ if(message){heading(message,'生徒へのメッセージ・資料',6);message.classList.add('lesson-detail-message');main.append(message);}
  const contacts=attendance?.querySelector('#scOpsContacts');if(contacts){const panel=document.createElement('section');panel.className='ops-sec ws-panel';panel.innerHTML='<h3>入退室・生徒からの連絡</h3>';panel.append(contacts);reference.append(panel);}
  for(const section of [...body.querySelectorAll(':scope > .ops-sec')]){section.classList.add('ws-panel');const fold=document.createElement('details'),summary=document.createElement('summary'),h=section.querySelector('h3');summary.textContent=h?.textContent||'授業準備';h?.remove();fold.append(summary);while(section.firstChild)fold.append(section.firstChild);section.append(fold);reference.append(section);}
  columns.append(main,reference);const summary=$(body,'[role="status"]');if(summary)summary.after(columns);else body.prepend(columns);const save=$(body,'#opsSave');if(save)save.textContent='まとめて保存';
 }
 function group(){
  const record=document.getElementById('groupRecordSection');if(!record)return;document.body.classList.add('lesson-detail-mobile');
- heading(document.getElementById('groupAttendanceSection'),'出欠を記録',1);
+ const attendance=document.getElementById('groupAttendanceSection');if(attendance)heading(attendance,'出欠を記録',1);
  splitRecord(record,{due:'#groupDueHomework',memo:'#groupMemo',next:'#groupHomework'});
  const input=document.getElementById('groupSharedMemo'),teacher=input?.closest('.ws-panel');if(teacher){teacherPanel(teacher,input);record.after(teacher);}
- const message=document.getElementById('groupStudentMessage');if(message)heading(message,'生徒へのメッセージ',6);
+ const message=document.getElementById('groupStudentMessage');if(message){heading(message,'生徒へのメッセージ・資料',6);const files=document.getElementById('groupFiles')?.closest('details');if(files){const original=files.parentElement;message.append(files);original.remove();}}
+ const content=document.getElementById('groupContent'),links=record.querySelector('.group-record-links'),karte=document.getElementById('groupRecords'),score=document.getElementById('groupTests');
+ if(content&&links&&karte&&score){
+  links.classList.add('lesson-detail-shortcuts');links.setAttribute('role','navigation');links.setAttribute('aria-label','この授業のショートカット');
+  karte.textContent='この授業のカルテを見る';score.textContent='テストの成績を記入';links.prepend(karte);content.prepend(links);
+ }
+ const reference=content?.querySelector('.group-reference-column'),overview=content?.querySelector('.group-overview');
+ const actions=overview?.querySelector('.group-top-actions'),linksControls=overview?.querySelector('.group-link-controls');
+ if(reference&&(actions||linksControls)){const fold=placementFold('連結した予定の編集');fold.dataset.admin='';if(actions)fold.append(actions);if(linksControls)fold.append(linksControls);reference.append(fold);}
 }
 function generator(mode){
  const modal=document.getElementById('modal'),ops=document.getElementById('generatorOps');if(!modal||!ops)return;
- modal.classList.toggle('lesson-detail-generator',mode==='edit');modal.classList.toggle('lesson-detail-mobile',mode==='edit');if(mode!=='edit'||ops.dataset.detailLayout)return;ops.dataset.detailLayout='1';
+ const editing=mode==='edit',nav=linksState.get(modal);if(nav)nav.hidden=true;
+ modal.classList.toggle('lesson-detail-generator',editing);modal.classList.toggle('lesson-detail-mobile',editing);
+ const placed=generatorPlacement.get(modal);
+ if(placed){
+  if(editing){placed.fold.append(placed.form);placed.body.append(placed.note);}
+  else{placed.formOrigin.after(placed.form);placed.noteOrigin.after(placed.note);}
+  return;
+ }
+ if(!editing||ops.dataset.detailLayout)return;ops.dataset.detailLayout='1';
  const record=document.getElementById('generatorRecordEditor'),attendance=document.getElementById('generatorAttendanceList')?.closest('.generator-ops-section'),shared=document.getElementById('fTeacherSharedMemo')?.closest('.generator-ops-section'),columns=document.createElement('div'),main=document.createElement('div'),reference=document.createElement('div');columns.className='group-detail-columns';main.className='group-main-column';reference.className='group-reference-column';
  if(attendance){heading(attendance,'出欠を記録',1);main.append(attendance);}
  if(record){splitRecord(record,{due:'#generatorDueHomework',memo:'#generatorRecordMemo',next:'#generatorHomework'});main.append(record);}
  if(shared){teacherPanel(shared,document.getElementById('fTeacherSharedMemo'));main.append(shared);}
  const contacts=document.getElementById('scGeneratorContacts');if(contacts){const panel=document.createElement('section');panel.className='ws-panel';panel.innerHTML='<h3>入退室・生徒からの連絡</h3>';panel.append(contacts);reference.prepend(panel);}
+ const form=$(modal,'.form-grid'),note=form&&$(form,'#fNote')?.closest('label'),files=record&&$(record,'#generatorFileSection');
+ if(form&&note&&files){
+  const formOrigin=document.createComment('generator schedule form position'),noteOrigin=document.createComment('generator note position');
+  form.before(formOrigin);note.before(noteOrigin);
+  const fold=placementFold('授業準備・予定の操作');fold.open=true;fold.append(form);reference.append(fold);
+  const message=card('message','生徒へのメッセージ・資料',6,'このコマの生徒画面に表示します。');
+  const body=document.createElement('div');body.className='lesson-detail-message-input';body.append(note);message.append(body,files);main.append(message);
+  generatorPlacement.set(modal,{form,note,fold,body,formOrigin,noteOrigin});
+ }
  columns.append(main,reference);ops.append(columns);modal.querySelector('.modal-actions')?.classList.add('group-savebar');
 }
-window.LessonDetailLayout={single,generator,group};
+window.LessonDetailLayout={single,generator,generatorShortcuts,group};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',group);else group();
 })();

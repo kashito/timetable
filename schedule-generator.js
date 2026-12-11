@@ -646,7 +646,7 @@ async function loadGeneratorOps(row){
   const cls=String(row['クラス']||'').trim();
   const eventKey=generatorEventKey(row);
   const recordListLink=$('generatorRecordListLink');
-  if(recordListLink) recordListLink.href='lesson_records.html?class='+encodeURIComponent(cls);
+  if(recordListLink) recordListLink.href='lesson_records.html?class='+encodeURIComponent(cls)+(row['科目']?'&subject='+encodeURIComponent(row['科目']):'');
 
   $('teacherSharedMemoMsg').textContent='';
   $('generatorAttendanceMsg').textContent='';
@@ -812,7 +812,7 @@ async function populateModal(row,mode){
   $('modalTitle').textContent=mode==='edit'
     ? `${row['日付']} ${row['時間番号']} 授業編集`
     : `${row['日付']} ${row['時間番号']} 授業追加`;
-  $('modal').classList.remove('hidden');
+  $('modal').classList.remove('hidden');$('modal').setAttribute('aria-hidden','false');
   await Promise.all([loadGeneratorOps(row),window.GeneratorExtras?GeneratorExtras.open(row,mode):Promise.resolve()]);
   if(session===generatorModalSession)markGeneratorModalSnapshot();
 }
@@ -901,7 +901,7 @@ function closeModal(){requestCloseModal()}
 function forceCloseModal(){
   generatorModalSession++;
   $('generatorSaveConfirm')?.classList.add('hidden');
-  $('modal').classList.add('hidden');
+  $('modal').classList.add('hidden');$('modal').setAttribute('aria-hidden','true');
 }
 function showGeneratorSaveVerification(progress){
  if($('generatorVerifySave'))return;

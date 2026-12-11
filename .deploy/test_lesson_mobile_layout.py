@@ -10,8 +10,8 @@ class LessonMobileLayoutTests(unittest.TestCase):
         for name in ['teacher2026summer.html','teacher2026summer_vertical.html','lesson_group.html','schedule_generator.php']:
             with self.subTest(name=name):
                 source=(ROOT/name).read_text(encoding='utf-8')
-                self.assertIn('lesson-detail-layout.js?v=20261107-mobile-details',source)
-                self.assertIn('lesson-detail-common.css?v=20261107-mobile-details',source)
+                self.assertIn('lesson-detail-layout.js?v=20261212-detail-shortcuts',source)
+                self.assertIn('lesson-detail-common.css?v=20261212-detail-shortcuts',source)
         source=(ROOT/'lesson-detail-layout.js').read_text(encoding='utf-8')
         for marker in ["'このコマまでの宿題'", "'カルテ（この授業の記録）'", "'次回までの宿題'", "'先生への連絡'", 'lesson-detail-records', 'field._homeworkItems?.root']:
             self.assertIn(marker,source)
