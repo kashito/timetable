@@ -1,0 +1,41 @@
+// Actual generator markup and scripts with a fictional, isolated record endpoint.
+const assert=require('node:assert/strict');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const {boundary}=require('./homework-detail-browser.cjs');
+(async()=>{
+ const browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,headless:true,args:['--no-sandbox']}:{channel:'msedge',headless:true});
+ try{for(const width of [390,1280]){
+  const context=await browser.newContext({viewport:{width,height:900},timezoneId:'Asia/Tokyo',isMobile:width===390,hasTouch:width===390});
+  try{
+   const page=await context.newPage(),errors=[];
+   page.on('pageerror',error=>errors.push(error.message));
+   await page.clock.setFixedTime(new Date('2026-10-07T03:00:00Z'));
+   await boundary(context,{linked:true});
+   const item=(text,dueTime='',explicit=false)=>({className:'検証クラス',text,dueTime,explicit});
+   const days={'2026-10-07':[item('前回からの宿題'),item('当日までの予習')],'2026-10-08':[item('当日に出した宿題')],'2026-10-10':[item('授業がない日の期限','18:30',true)]};
+   let reads=0;
+   await context.route('**/lesson_record_api.php?action=generator_due_homework*',route=>{reads++;return route.fulfill({json:{ok:true,days}});});
+   await page.goto('https://test.local/schedule_generator.php');
+   const summary=date=>page.locator('[data-homework-date="'+date+'"]');
+   await page.waitForFunction(()=>document.querySelector('[data-homework-date="2026-10-07"]')?.textContent.includes('前回からの宿題'));
+   await page.locator('[data-day-expand="2026-10-07"]').click();
+   const today=summary('2026-10-07');
+   assert(await today.isVisible());
+   assert.match(await today.innerText(),/この日までの宿題/);
+   assert.equal(await today.locator('.whole-day-homework-item').count(),2);
+   assert.doesNotMatch(await today.innerText(),/当日に出した宿題/);
+   assert.match(await summary('2026-10-08').textContent(),/当日に出した宿題/);
+   assert.match(await summary('2026-10-10').textContent(),/授業がない日の期限（18:30まで）/);
+   await page.locator('#teacherFilter').selectOption('検証講師');
+   await page.waitForFunction(()=>document.querySelector('[data-homework-date="2026-10-10"]')?.hidden===true);
+   await page.locator('#teacherFilter').selectOption('');
+   await page.waitForFunction(()=>document.querySelector('[data-homework-date="2026-10-10"]')?.hidden===false);
+   const before=reads;days['2026-10-07']=[item('更新した宿題')];
+   await page.evaluate(()=>document.dispatchEvent(new Event('lesson-recording-saved')));
+   await page.waitForFunction(()=>document.querySelector('[data-homework-date="2026-10-07"]')?.textContent.includes('更新した宿題'));
+   assert(reads>before);assert.equal(await today.locator('.whole-day-homework-item').count(),1);
+   assert.deepEqual(errors,[]);
+   console.log('PASS '+width+' px: due-day display, linked periods, filters and refresh');
+  }finally{await context.close();}
+ }}finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

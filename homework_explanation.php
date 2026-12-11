@@ -70,7 +70,7 @@ function homeworkApplyRefs($key,$record,$existing,$provided=null,$owner=null){
   $result[$kind]=array_values($refs);
  }unset($record['_homeworkRefSeedRevision']);$record['homeworkTaskRefs']=$result;return $record;
 }
-function homeworkSharedAssignments(){
+function homeworkSharedAssignments($withDetails=true){
  $rows=homeworkSharedRows();$raw=currentLessonEntries(readJsonStrict(__DIR__.'/data/lesson_records.json'));$records=groupRecordList($raw);foreach(lessonGroups() as $g)if(!empty($g['active'])&&isset($records[$g['key']]))foreach(groupRows($g,$rows) as $member)$records[canonicalLessonKey(policyKey($member))]=$records[$g['key']];$days=[];$items=[];
  foreach($rows as $r)if(empty($r['日区分']))$days[homeworkSharedSeriesId($r)][recordingDate($r['日付'])][]=$r;
  foreach($days as $sid=>$dates){ksort($dates);$keys=array_keys($dates);foreach($dates as $date=>$members){
@@ -83,7 +83,23 @@ function homeworkSharedAssignments(){
   }
  }}
  foreach($items as $canonical=>$due)if($due['kind']==='due'){$matching=[];foreach($items as $nextKey=>$next)if($next['kind']==='next'&&$next['seriesId']===$due['seriesId']&&$next['text']===$due['text']&&$next['targetDate']===$due['assignedDate']&&(!($next['dueDate']&&$due['dueDate'])||$next['dueAt']===$due['dueAt'])&&array_intersect($next['targetKeys'],$due['targetKeys']))$matching[]=$nextKey;if(count($matching)===1){$nextKey=$matching[0];if(!$items[$nextKey]['dueDate']&&$due['dueDate']){$items[$nextKey]['dueDate']=$due['dueDate'];$items[$nextKey]['dueTime']=$due['dueTime'];$items[$nextKey]['dueAt']=$due['dueAt'];}$items[$nextKey]['aliases']=array_merge($items[$nextKey]['aliases'],$due['aliases']);$items[$nextKey]['sourceKeys']=array_values(array_unique(array_merge($items[$nextKey]['sourceKeys'],$due['sourceKeys'])));unset($items[$canonical]);}}
+ if(!$withDetails)return array_values($items);
  $map=homeworkMaterialMap();$states=homeworkExplanationStates();foreach($items as &$item){$item['aliases']=array_values(array_unique($item['aliases']));$item['attachments']=homeworkMaterialItems($item['aliases'],$map);$item+=homeworkExplanationState($item['aliases'],$states);}unset($item);return array_values($items);
+}
+// Calendar summaries use the effective due date, not the date the homework was given.
+function homeworkGeneratorDueDays($items){
+ $days=[];
+ foreach($items as $item){
+  $explicit=!empty($item['dueDate']);
+  $date=$explicit?$item['dueDate']:$item['targetDate'];
+  if(!$date||($item['kind']==='next'&&$date<$item['assignedDate']))continue;
+  $class=$item['className'];$time=$explicit?$item['dueTime']:'';
+  $key=$class."\0".$item['text']."\0".$time;
+  if(isset($days[$date][$key]))$days[$date][$key]['explicit']=$days[$date][$key]['explicit']||$explicit;
+  else $days[$date][$key]=['className'=>$class,'text'=>$item['text'],'dueTime'=>$time,'explicit'=>$explicit];
+ }
+ foreach($days as &$items)$items=array_values($items);unset($items);
+ return $days;
 }
 function homeworkSharedCatalog($student){
  $dir=__DIR__.'/data';$master=readJsonStrict($dir.'/student_master.json',readJsonStrict($dir.'/schedule_data.json')['students']??[]);$directory=readJsonStrict($dir.'/directory_state.json');$known=false;foreach($master as $r)if(($r['生徒名']??'')===$student&&empty($directory['hiddenStudents'][$student]))$known=true;if(!$known)staffFail('生徒が見つかりません',404);

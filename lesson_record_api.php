@@ -3,9 +3,15 @@ require_once __DIR__.'/api_response.php';
 require_once __DIR__.'/lesson_groups.php';
 require_once __DIR__.'/homework_explanation.php';
 require_once __DIR__.'/staff_security.php';
-if(!(($_SERVER['REQUEST_METHOD']??'GET')==='GET' && ($_GET['action']??'')==='homework')) $actor=staffRequire();
+$getAction=($_SERVER['REQUEST_METHOD']??'GET')==='GET'?($_GET['action']??''):'';
+if($getAction!=='homework') $actor=staffRequire($getAction==='generator_due_homework');
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
+if($getAction==='generator_due_homework'){
+ echo json_encode(['ok'=>true,'days'=>(object)homeworkGeneratorDueDays(homeworkSharedAssignments(false))],JSON_UNESCAPED_UNICODE);
+ exit;
+}
+
 require_once __DIR__.'/data_safety.php';
 $dir=__DIR__.'/data';
 $file=$dir.'/lesson_records.json';

@@ -157,6 +157,7 @@ function applyEdits(){
   }).filter(Boolean);
   const rebuilt=[...baseExcel,...baseAdded];
   allRows=rebuilt;
+  document.dispatchEvent(new Event('generator-schedule-changed'));
 }
 function uniq(field){
   return [...new Set(allRows.map(r=>r[field]).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'ja'));
