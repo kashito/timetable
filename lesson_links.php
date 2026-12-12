@@ -85,6 +85,34 @@ function saveLessonMove($oldRow,$newRow,$edits,$input=[],$replacement=[],$replac
   return safeDataTransaction($changes);
 }
 
+// Only recognized, content-free saves may be replaced without confirmation.
+// Unknown fields, attendance, readiness, notes, replies and homework progress
+// are deliberately not treated as empty.
+function placementStateIsEmpty($state){
+ if(!is_array($state)||array_diff(array_keys($state),['publicNote','ready','attendance','updatedAt','updatedBy']))return false;
+ if(array_key_exists('publicNote',$state)&&(!is_string($state['publicNote'])||trim($state['publicNote'])!==''))return false;
+ if(array_key_exists('ready',$state)&&$state['ready']!==false)return false;
+ if(array_key_exists('attendance',$state)&&$state['attendance']!==[])return false;
+ foreach(['updatedAt','updatedBy'] as $field)if(array_key_exists($field,$state)&&!is_string($state[$field]))return false;
+ return true;
+}
+function placementRecordIsEmpty($record,$key){
+ if(!is_array($record))return false;
+ $metadata=['eventKey','date','slot','className','teacher','subject','room','author','editedBy','createdAt','updatedAt'];
+ $text=['memo','homework','dueHomework'];
+ $lists=['replies','reads','homeworkChecks','reactions'];
+ if(array_diff(array_keys($record),array_merge($metadata,$text,$lists,['homeworkTaskRefs'])))return false;
+ foreach($metadata as $field)if(array_key_exists($field,$record)&&!is_string($record[$field]))return false;
+ if(isset($record['eventKey'])&&$record['eventKey']!==''&&$record['eventKey']!==$key)return false;
+ foreach($text as $field)if(array_key_exists($field,$record)&&(!is_string($record[$field])||trim($record[$field])!==''))return false;
+ foreach($lists as $field)if(array_key_exists($field,$record)&&$record[$field]!==[])return false;
+ if(array_key_exists('homeworkTaskRefs',$record)){
+  $refs=$record['homeworkTaskRefs'];
+  if(!is_array($refs)||array_diff(array_keys($refs),['next','due']))return false;
+  foreach($refs as $items)if($items!==[])return false;
+ }
+ return true;
+}
 // Archive prior occurrence data before reusing destination keys. Does not
 // write anything until the caller commits all new rows and metadata together.
 function preserveLessonPlacementConflicts($dir,$conflicts,$removed,$actor,&$records,&$states,&$fixed,&$rooms,&$aliases,&$files,&$changes){

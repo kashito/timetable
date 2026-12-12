@@ -283,9 +283,39 @@ class LessonCreationTests(unittest.TestCase):
         code,j=self.create(p);self.assertEqual(code,200,j)
         self.assertEqual(j['group']['slots'],'⑨⑩')
         g=self.read('lesson_groups.json')[j['group']['id']]
-        self.assertEqual(g['creationHistory']['emptyStates'],{k:{**v,'attendance':[]} for k,v in prior.items()})
+        self.assertNotIn('creationHistory',g)
+        self.assertTrue(all(self.read('class_state.json')[k]['updatedAt']!='old' for k in prior))
         before=self.snapshot();code,retry=self.create(p)
         self.assertEqual(code,200,retry);self.assertTrue(retry['replayed']);self.assertEqual(before,self.snapshot())
+
+    def test_empty_record_shell_is_removed_only_during_successful_destination_save(self):
+        for copy in [False,True]:
+            self.write('lesson_groups.json',{})
+            if copy: _,p=self.copy_setup(link=False)
+            else: p=self.payload(2,4)
+            k=key(row(5)); other=key(row(8))
+            shell={'eventKey':k,'author':'検証','memo':' ','homework':'','dueHomework':'','replies':[],
+                   'homeworkTaskRefs':{'next':[],'due':[]}}
+            self.write('lesson_records.json',{k:shell,other:{}})
+            self.write('class_state.json',{k:{'attendance':[],'ready':False,'publicNote':''}})
+            self.write('lesson_move_archive.json',{})
+            code,j=self.post('lesson_copy_api.php',p) if copy else self.create(p)
+            self.assertEqual(code,200,j)
+            self.assertNotIn(k,self.read('lesson_records.json'));self.assertIn(other,self.read('lesson_records.json'))
+            self.assertEqual(self.read('lesson_move_archive.json'),{})
+            self.assertNotEqual(self.read('class_state.json')[k],{'attendance':[],'ready':False,'publicNote':''})
+
+    def test_empty_cleanup_keeps_progress_replies_and_unknown_fields(self):
+        k=key(row(5))
+        for value in [{'memo':'カルテ'}, {'homework':'宿題'}, {'replies':[{'text':'返信'}]},
+                      {'homeworkChecks':{'item':{'checked':False}}}, {'unknown':[]}, {'memo':None},
+                      {'homeworkTaskRefs':{'next':[{'id':'item'}]}}]:
+            with self.subTest(value=value):
+                _,p=self.copy_setup(link=True)
+                self.write('lesson_records.json',{k:value});before=self.snapshot()
+                code,j=self.post('lesson_copy_api.php',p)
+                self.assertEqual(code,409,j);self.assertTrue(j['copyConflict'])
+                self.assertEqual(before,self.snapshot())
 
     def test_orphan_state_with_any_real_or_unknown_content_still_blocks(self):
         for state in [{'publicNote':'keep'}, {'ready':True}, {'attendance':{'fixture':'present'}},
@@ -313,7 +343,7 @@ class LessonCreationTests(unittest.TestCase):
         before=self.snapshot();code,j=self.create()
         self.assertEqual(code,409,j);self.assertTrue(j['ngConflict']);self.assertEqual(before,self.snapshot())
         p=self.payload();p['overrideNg']=True;code,j=self.create(p);self.assertEqual(code,200,j)
-        self.assertIn('creationHistory',self.read('lesson_groups.json')[j['group']['id']])
+        self.assertNotIn('creationHistory',self.read('lesson_groups.json')[j['group']['id']])
 
     def test_empty_orphan_state_does_not_bypass_later_occupied_period(self):
         self.write('class_state.json',{key(row(6)):{'publicNote':''}})

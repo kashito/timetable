@@ -22,7 +22,7 @@ $all=policyRows();$occupied=[];
 foreach($all as $r)if(empty($r['日区分']))$occupied[policyKey($r)][]=$r;
 $files=readJsonStrict($dir.'/student_attachments.json');
 $records=readJsonStrict($dir.'/lesson_records.json');$states=readJsonStrict($dir.'/class_state.json');$fixed=readJsonStrict($dir.'/lesson_fixed.json');$aliases=readJsonStrict($dir.'/lesson_key_aliases.json');$rooms=readJsonStrict($dir.'/room_overrides.json');
-$ng=readJsonStrict($dir.'/teacher_ng.json');$copies=[];$seen=[];$conflicts=[];$labels=[];$removed=[];
+$ng=readJsonStrict($dir.'/teacher_ng.json');$copies=[];$seen=[];$conflicts=[];$labels=[];$removed=[];$emptyRecords=[];
 foreach($targets as $target){
  if(!is_array($target)||!is_string($target['date']??null)||!is_string($target['slot']??null)||!is_string($target['room']??null))staffFail('複製先を確認してください',400);
  $date=$target['date'];$slot=$target['slot'];$room=$target['room'];if($room==='__OTHER__')$room='';
@@ -42,12 +42,12 @@ foreach($targets as $target){
  }
  $attached=array_values(array_filter($files,fn($f)=>!empty($f['key'])&&($f['key']===$key||($canonical===$key&&canonicalLessonKey($f['key'])===$key))));
  $prior=[$records[$key]??null,$states[$key]??null,$fixed[$key]??null,$rooms[$key]??null,$aliases[$key]??null,$canonical,$attached];
- if($existing||$prior[0]!==null||$prior[1]!==null||$prior[2]!==null||$prior[3]!==null||$prior[4]!==null||$attached){
+ if($existing||(array_key_exists($key,$records)&&!placementRecordIsEmpty($records[$key],$key))||(array_key_exists($key,$states)&&!placementStateIsEmpty($states[$key]))||$prior[2]!==null||$prior[3]!==null||$prior[4]!==null||$attached){
   $conflicts[$key]=['rows'=>$existing,'prior'=>$prior];
   if($existing){
    foreach($existing as $r)$labels[]=implode(' ',array_filter([$date,$slot,$r['クラス']??'授業',$r['担当講師']??'',$r['教室']??'',!empty($fixed[$canonical]['fixed'])?'（確定済み）':'']));
   }else{$labels[]=$date.' '.$slot.'：時間割に表示されない以前の記録・移動履歴';}
- }
+ }elseif(isset($records[$key]))$emptyRecords[]=$key;
  $copies[]=$row;
 }
 // Bind the confirmation to the current source, destination and prior data.
@@ -70,6 +70,8 @@ foreach($copies as &$row){
 }
 unset($row);
 $changes=[];$group=null;
+foreach($emptyRecords as $key)unset($records[$key]);
+if($emptyRecords)$changes[$dir.'/lesson_records.json']=$records;
 preserveLessonPlacementConflicts($dir,$conflicts,$removed,$actor,$records,$states,$fixed,$rooms,$aliases,$files,$changes);
 if($link){
  $groupRows=array_merge([$original],$copies);$keys=array_keys($slots);usort($groupRows,fn($a,$b)=>array_search($a['時間番号'],$keys,true)<=>array_search($b['時間番号'],$keys,true));$prev=null;
