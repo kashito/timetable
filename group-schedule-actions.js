@@ -23,20 +23,25 @@ function rememberView(target=origin()){
  const page=currentScheduleTarget(),root=viewRoot();if(!page||!root)return null;
  const anchor=viewAnchor(root),state={target:scheduleUrl(target)||page,pageY:window.scrollY,left:root.scrollLeft,createdAt:Date.now(),pending:false};
  if(anchor)state.anchor={date:anchor.dataset.date||'',slot:anchor.dataset.slot||'',room:anchor.dataset.room||'',top:anchor.getBoundingClientRect().top};
+ if(document.getElementById('gridWrap')&&window.Generator?.captureDisplay){state.generator=Generator.captureDisplay();const g=window.GeneratorView?.capture();if(g?.anchor)state.anchor={date:g.anchor.date,slot:g.anchor.slot,room:g.anchor.room,top:g.anchor.offset};}
  try{sessionStorage.setItem(returnStateKey,JSON.stringify(state));}catch(e){}
  return state;
 }
 function readReturnState(){try{return JSON.parse(sessionStorage.getItem(returnStateKey)||'null');}catch(e){return null;}}
-function markReturn(target){
+function markReturn(target,kind){
  let state=readReturnState();if(!state||Date.now()-Number(state.createdAt||0)>3600000)state=rememberView(target);
- if(!state)return;state.target=scheduleUrl(target)||state.target;state.pending=true;state.createdAt=Date.now();try{sessionStorage.setItem(returnStateKey,JSON.stringify(state));}catch(e){}
+ if(!state)return;state.target=scheduleUrl(target)||state.target;state.pending=true;state.kind=kind;state.createdAt=Date.now();try{sessionStorage.setItem(returnStateKey,JSON.stringify(state));}catch(e){}
 }
 function restoreRememberedView(){
  const state=readReturnState(),page=currentScheduleTarget(),root=viewRoot();
  if(!state?.pending||!page||!root||Date.now()-Number(state.createdAt||0)>3600000)return false;
  if((scheduleUrl(state.target)||'').split('?')[0]!==page.split('?')[0])return false;
+ if(state.kind==='delete'&&state.generator&&!root.querySelector('.generator-slot'))return false;
  let anchor=null;if(state.anchor)anchor=[...root.querySelectorAll('[data-date]')].find(el=>el.dataset.date===state.anchor.date&&el.dataset.slot===state.anchor.slot&&el.dataset.room===state.anchor.room);
- if(state.anchor&&!anchor)return false;
+ if(state.anchor&&!anchor){
+  if(state.kind!=='delete'||!root.querySelector('.generator-slot'))return false;
+  anchor=[...root.querySelectorAll('.generator-slot[data-date]')].find(el=>el.dataset.date===state.anchor.date&&!el.classList.contains('generator-mobile-room-closed'))||null;
+ }
  const apply=()=>{window.scrollTo({top:Number(state.pageY)||0,behavior:'instant'});root.scrollLeft=Number(state.left)||0;if(anchor){const delta=anchor.getBoundingClientRect().top-Number(state.anchor.top||0);if(Math.abs(delta)>.5)window.scrollBy({top:delta,behavior:'instant'});}};
  apply();requestAnimationFrame(apply);[100,300,700].forEach(ms=>setTimeout(apply,ms));state.pending=false;try{sessionStorage.setItem(returnStateKey,JSON.stringify(state));}catch(e){}return true;
 }
@@ -44,8 +49,18 @@ function installReturnRestore(){
  if(!currentScheduleTarget())return;const tryRestore=()=>restoreRememberedView();
  if(tryRestore())return;const observer=new MutationObserver(()=>{if(tryRestore())observer.disconnect();});observer.observe(document.documentElement,{childList:true,subtree:true});setTimeout(()=>observer.disconnect(),15000);
 }
-function returnToSchedule(g,target=origin()){
- const u=new URL(scheduleUrl(target)||origin(),location.href),dateKey=u.pathname.endsWith('schedule_generator.html')?'linkedDate':'date';if(!u.searchParams.has('date')&&!u.searchParams.has('linkedDate'))u.searchParams.set(dateKey,g.date);const destination=u.pathname.split('/').pop()+u.search;if(currentScheduleTarget())rememberView(destination);markReturn(destination);location.assign(destination);
+function generatorDeleteView(){
+ const state=readReturnState(),page=currentScheduleTarget();
+ if(!state?.pending||state.kind!=='delete'||!state.generator||!page?.startsWith('schedule_generator.html')||Date.now()-Number(state.createdAt||0)>3600000)return null;
+ if(!scheduleUrl(state.target)?.startsWith('schedule_generator.html'))return null;
+ return state.generator;
+}
+function returnToSchedule(g,target=origin(),kind){
+ const u=new URL(scheduleUrl(target)||origin(),location.href),generator=u.pathname.endsWith('schedule_generator.html'),dateKey=generator?'linkedDate':'date';
+ if(!generator||kind!=='delete'){
+  if(!u.searchParams.has('date')&&!u.searchParams.has('linkedDate'))u.searchParams.set(dateKey,g.date);
+ }
+ const destination=u.pathname.split('/').pop()+u.search;if(currentScheduleTarget())rememberView(destination);markReturn(destination,kind);location.assign(destination);
 }
 async function move(sourceKey,target){
  if(active||StaffAuth.user?.role!=='admin')return false;active=true;const d=dialog('連結した授業をまとめて移動'),body=d.querySelector('[data-body]'),msg=d.querySelector('[data-message]'),save=d.querySelector('[data-save]');let busy=false,resolve;const done=new Promise(r=>resolve=r);const close=v=>{if(busy)return;active=false;d.close();resolve(v);};d.querySelector('[data-cancel]').onclick=()=>close(false);d.oncancel=e=>{e.preventDefault();close(false);};d.showModal();
@@ -112,6 +127,6 @@ async function shorten(id){
   save.onclick=async()=>{if(busy)return;const source=body.querySelector('[name="shortenSource"]:checked')?.value;if(!source)return;busy=true;save.disabled=true;msg.textContent='短縮を保存中…';try{const result=await Workspace.api('lesson_group_shorten_api.php',{id,version:plan.version,source,requestId});returnToSchedule(result.group,returnTarget);}catch(e){msg.textContent=e.message;msg.classList.add('error');busy=false;save.disabled=false;}};
  }catch(e){msg.textContent=e.message;msg.classList.add('error');save.hidden=true;}
 }
-window.GroupScheduleActions={move,edit,extend,lengthen,shorten,origin,returnToSchedule,rememberView,restoreRememberedView};
+window.GroupScheduleActions={move,edit,extend,lengthen,shorten,origin,returnToSchedule,rememberView,restoreRememberedView,generatorDeleteView};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installReturnRestore,{once:true});else installReturnRestore();
 })();

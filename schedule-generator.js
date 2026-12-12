@@ -443,7 +443,7 @@ function bindMobileRooms(root){
 function render(options={}){
   if(!scheduleLoaded)return;
   const append=options.append===true;
-  const position=window.GeneratorView?.capture();
+  const position=options.position||window.GeneratorView?.capture();
   const rows=filteredRows();
   const registeredDates=[...new Set(rows.map(r=>String(r['日付']||'').trim()).filter(Boolean))].sort();
   // コマ生成は「登録済み日だけ」ではなく、これから授業を登録する未来日も表示する。
@@ -1021,6 +1021,7 @@ async function deleteCurrentLesson(){
   const label=row ? `${row['日付']} ${row['時間番号']} ${row['クラス']}` : 'この授業';
   if(!confirm(`${label}を削除しますか？`)) return;
 
+  const position=window.GeneratorView?.capture();
   $('deleteLesson').disabled=true;
   $('saveAdd').disabled=true;
   $('formMsg').textContent='削除中…';
@@ -1039,8 +1040,8 @@ async function deleteCurrentLesson(){
     applyEdits();
     await window.LessonFixed?.refreshAll();
     refreshChoices();
-    render();
     forceCloseModal();
+    render({position});
     $('status').textContent='授業を削除しました。';
   }catch(e){
     $('formMsg').textContent='削除失敗：'+(e.message||e);
@@ -1222,6 +1223,20 @@ async function exportExcel(){
     setExcelIoStatus('Excel出力エラー：'+(e.message||e),true);
   }
 }
+const generatorDisplayFilters=['teacherFilter','classFilter','generatorRoomFilter','generatorStudentFilter'];
+function captureGeneratorDisplay(){
+ return {range:window.HistoryWindow?{anchor:HistoryWindow.anchor,days:HistoryWindow.days}:null,visibleDays,
+  filters:Object.fromEntries(generatorDisplayFilters.map(id=>[id,$(id)?.value||''])),rooms:[...generatorMobileRoomStates]};
+}
+function applyGeneratorDeleteDisplay(){
+ const state=window.GroupScheduleActions?.generatorDeleteView();if(!state)return;
+ HistoryWindow.restoreRange(state.range);
+ if(Number.isInteger(state.visibleDays)&&state.visibleDays>=7&&state.visibleDays<=700){
+  visibleStart=HistoryWindow.start().replaceAll('-','/');visibleDays=state.visibleDays;
+ }
+ for(const id of generatorDisplayFilters){const el=$(id),selected=state.filters?.[id];if(el&&Array.from(el.options).some(o=>o.value===selected))el.value=selected;}
+ for(const pair of Array.isArray(state.rooms)?state.rooms:[])if(Array.isArray(pair)&&typeof pair[0]==='string'&&typeof pair[1]==='boolean')generatorMobileRoomStates.set(pair[0],pair[1]);
+}
 async function load(){
   try{
     const dataRequest=fetch('data_api.php?v='+Date.now(),{cache:'no-store'}).catch(()=>null);
@@ -1263,6 +1278,7 @@ async function load(){
 
     refreshChoices();
     if(window.GeneratorExtras) GeneratorExtras.refresh();
+    applyGeneratorDeleteDisplay();
     $('excelIoStatus').textContent='最新の授業を表示しています。';
     scheduleLoaded=true;render();
     const linkedDate=new URLSearchParams(location.search).get('linkedDate');
@@ -1408,6 +1424,6 @@ $('excelUpload').addEventListener('change',()=>{
 loadGeneratorDailyNotes().then(n=>{generatorDailyNotes=n||{}; if(document.getElementById('grid')) render();});
 load();
 
-window.Generator={verticalLayout:generatorVerticalLayout,hasDraft:()=>!$('modal').classList.contains('hidden')&&generatorModalHasChanges(),saveContext:generatorSaveContext,isCurrentSave:generatorSaveIsCurrent,markSaved:markGeneratorFieldsSaved,currentRow:currentModalRow,reload:load,render,refreshChoices,rows:()=>allRows,students:()=>studentRows,eventKey:generatorEventKey,open:openEditModal};
+window.Generator={captureDisplay:captureGeneratorDisplay,verticalLayout:generatorVerticalLayout,hasDraft:()=>!$('modal').classList.contains('hidden')&&generatorModalHasChanges(),saveContext:generatorSaveContext,isCurrentSave:generatorSaveIsCurrent,markSaved:markGeneratorFieldsSaved,currentRow:currentModalRow,reload:load,render,refreshChoices,rows:()=>allRows,students:()=>studentRows,eventKey:generatorEventKey,open:openEditModal};
 document.addEventListener('history-window-change',render);
 })();
