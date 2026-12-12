@@ -19,12 +19,22 @@ function homeworkRecordOwner($key,$record,$rows=null){
  $target=canonicalLessonKey($key);$group=strpos($key,'GROUP:')===0?(lessonGroups()[substr($key,6)]??null):null;foreach($rows??policyRows() as $r)if(canonicalLessonKey(policyKey($r))===$target||($group&&in_array($r['_sourceKey'],$group['sources']??[],true)))return $r;
  return ['日付'=>$record['date']??'','クラス'=>$record['className']??'','担当講師'=>$record['teacher']??'','種別'=>'授業','科目'=>$record['subject']??''];
 }
+// Only identify a teacher when the assignment itself has explicit provenance.
+function homeworkAssignedBy($ref){
+ return array_values(array_unique(array_filter(array_map('trim',array_filter((array)($ref['assignedBy']??[]),'is_string')),fn($name)=>$name!=='')));
+}
+function homeworkMergeAssignedBy($a,$b){return array_values(array_unique(array_merge($a,$b),SORT_STRING));}
+function homeworkTrackAssigner($ref,$existing,$assigner){
+ if($existing!==null){$names=homeworkAssignedBy($existing);if($names)$ref['assignedBy']=$names;}
+ elseif(is_string($assigner)&&trim($assigner)!=='')$ref['assignedBy']=[trim($assigner)];
+ return $ref;
+}
 function homeworkRecordRefs($record,$owner){
  if(!recordingHomeworkLines($record['homework']??'')&&!recordingHomeworkLines($record['dueHomework']??''))return ['next'=>[],'due'=>[]];
  $result=[];$sid=homeworkLegacyIdentitySeriesId($owner);$date=recordingDate($owner['日付']??'');$scope=(string)($record['eventKey']??logicalRecordKey(policyKey($owner)));
  foreach(['next'=>'homework','due'=>'dueHomework'] as $kind=>$field){
   $known=[];foreach($record['homeworkTaskRefs'][$kind]??[] as $ref)if(is_array($ref)&&isset($ref['id'],$ref['text']))$known[$ref['text']]=$ref;
-  foreach(isset($record['homeworkTaskRefs'][$kind])?[]:($record['sourceRecords']??[]) as $source)foreach($source['homeworkTaskRefs'][$kind]??[] as $ref)if(is_array($ref)&&isset($ref['id'],$ref['text'])){$text=$ref['text'];if(!isset($known[$text]))$known[$text]=$ref;else $known[$text]['aliases']=array_values(array_unique(array_merge($known[$text]['aliases']??[],[$ref['id']],$ref['aliases']??[])));}
+  foreach(isset($record['homeworkTaskRefs'][$kind])?[]:($record['sourceRecords']??[]) as $source)foreach($source['homeworkTaskRefs'][$kind]??[] as $ref)if(is_array($ref)&&isset($ref['id'],$ref['text'])){$text=$ref['text'];if(!isset($known[$text]))$known[$text]=$ref;else {$known[$text]['aliases']=array_values(array_unique(array_merge($known[$text]['aliases']??[],[$ref['id']],$ref['aliases']??[])));$names=homeworkMergeAssignedBy(homeworkAssignedBy($known[$text]),homeworkAssignedBy($ref));if($names)$known[$text]['assignedBy']=$names;}}
   $result[$kind]=[];foreach(array_unique(recordingHomeworkLines($record[$field]??'')) as $text)$result[$kind][]=$known[$text]??['id'=>homeworkCanonicalId($sid.'|TASK:'.$scope,$date,$kind,$text),'text'=>$text];
  }return $result;
 }
@@ -49,7 +59,7 @@ function homeworkOptionalDueTime($value){
  return $value;
 }
 function homeworkDueAt($date,$time=''){return $date!==''?$date.'T'.($time!==''?$time.':00':'23:59:59').'+09:00':null;}
-function homeworkApplyRefs($key,$record,$existing,$provided=null,$owner=null){
+function homeworkApplyRefs($key,$record,$existing,$provided=null,$owner=null,$assigner=null){
  $owner=$owner??homeworkRecordOwner($key,$record);$old=homeworkRecordRefs($existing,$owner);$result=[];$used=[];
  foreach(homeworkHistoricalRecords(readJsonStrict(__DIR__.'/data/lesson_records.json')) as $other)foreach($other['homeworkTaskRefs']??[] as $refs)foreach($refs as $ref)if(is_array($ref)&&isset($ref['id']))$used[$ref['id']]=true;
  foreach(array_keys(homeworkExplanationStates()) as $id)$used[$id]=true;
@@ -64,9 +74,9 @@ function homeworkApplyRefs($key,$record,$existing,$provided=null,$owner=null){
     if(array_key_exists('dueTime',$ref))$value['dueTime']=homeworkOptionalDueTime($ref['dueTime']);
     $value=array_replace($known[$id]??[],$value);
     if(empty($value['dueDate'])){if(!empty($ref['dueTime']))staffFail('期限の時刻には日付も指定してください',400);$value['dueTime']='';}
-    $refs[$id]=$value;
+    $refs[$id]=homeworkTrackAssigner($value,$known[$id]??$byText[$texts[$i]]??null,$assigner);
    }
-  }else foreach($texts as $text){$ref=$byText[$text]??['id'=>'hwx_'.bin2hex(random_bytes(16)),'text'=>$text];$refs[$ref['id']]=$ref;}
+  }else foreach($texts as $text){$ref=$byText[$text]??['id'=>'hwx_'.bin2hex(random_bytes(16)),'text'=>$text];$refs[$ref['id']]=homeworkTrackAssigner($ref,$byText[$text]??null,$assigner);}
   $result[$kind]=array_values($refs);
  }unset($record['_homeworkRefSeedRevision']);$record['homeworkTaskRefs']=$result;return $record;
 }
@@ -78,6 +88,7 @@ function homeworkSharedAssignments($withDetails=true){
   foreach($members as $r){$key=canonicalLessonKey(policyKey($r));$record=$records[$key]??[];$refs=homeworkRecordRefs($record,$r);
    foreach(['next','due'] as $kind)foreach($refs[$kind] as $ref){$canonical=$ref['id'];$targets=$kind==='due'?$members:$nextRows;$dueDate=$kind==='due'?$date:$next;
     if(!isset($items[$canonical]))$items[$canonical]=['id'=>$ref['id'],'canonicalId'=>$canonical,'text'=>$ref['text'],'seriesId'=>$sid,'className'=>$r['クラス'],'assignedDate'=>$date,'kind'=>$kind,'dueDate'=>$ref['dueDate']??'','dueTime'=>$ref['dueTime']??'','dueAt'=>homeworkDueAt($ref['dueDate']??'',$ref['dueTime']??''),'targetDate'=>$dueDate,'targetKeys'=>array_map('policyKey',$targets),'sourceKeys'=>[],'aliases'=>[]];
+    if(!$withDetails)$items[$canonical]['assignedBy']=homeworkMergeAssignedBy($items[$canonical]['assignedBy']??[],homeworkAssignedBy($ref));
     $items[$canonical]['aliases']=array_merge($items[$canonical]['aliases'],[$ref['id']],$ref['aliases']??[]);$items[$canonical]['sourceKeys'][]=policyKey($r);
    }
   }
@@ -97,6 +108,8 @@ function homeworkGeneratorDueDays($items){
   $key=$class."\0".$item['text']."\0".$time;
   if(isset($days[$date][$key]))$days[$date][$key]['explicit']=$days[$date][$key]['explicit']||$explicit;
   else $days[$date][$key]=['className'=>$class,'text'=>$item['text'],'dueTime'=>$time,'explicit'=>$explicit];
+  $names=homeworkMergeAssignedBy($days[$date][$key]['assignedBy']??[],homeworkAssignedBy($item));
+  if($names)$days[$date][$key]['assignedBy']=$names;
  }
  foreach($days as &$items)$items=array_values($items);unset($items);
  return $days;

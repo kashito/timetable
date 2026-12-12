@@ -13,7 +13,7 @@ function entries(date){
   const availableClasses=new Set(Array.from(classFilter?.options||[],option=>option.value).filter(Boolean));
   const constrained=['teacherFilter','generatorRoomFilter','generatorStudentFilter'].some(filter);
   return (records[date]||[]).filter(item=>(!selectedClass||selectedClass===item.className)&&(classes.has(item.className)||item.explicit&&!constrained&&availableClasses.has(item.className)))
-   .map(item=>({cls:item.className||'クラス未設定',line:item.text,time:item.dueTime}));
+   .map(item=>({cls:item.className||'クラス未設定',line:item.text,time:item.dueTime,assignedBy:Array.isArray(item.assignedBy)?item.assignedBy.map(text).filter(Boolean):[]}));
  }
  const found=new Map();
  for(const card of cards){const homework=text(records[card.dataset.key||'']?.homework);if(!homework)continue;
@@ -27,9 +27,9 @@ function decorate(){
   if(rendered.get(container)===signature)return;
   rendered.set(container,signature);container.replaceChildren();
   if(items.length){const label=document.createElement('strong');label.className='whole-day-homework-label';label.textContent=due?'📚 この日までの宿題':'📚 宿題';container.append(label);}
-  for(const {cls,line,time} of items){
+  for(const {cls,line,time,assignedBy} of items){
    const item=document.createElement('span');item.className='whole-day-homework-item';const name=document.createElement('b');name.textContent=cls;
-   item.append(name,document.createTextNode('：'+line+(time?'（'+time+'まで）':'')));container.append(item);
+   item.append(name,document.createTextNode('：'+line+(time?'（'+time+'まで）':'')+(assignedBy?.length?'（'+assignedBy.join('・')+'）':'')));container.append(item);
   }
   container.hidden=!items.length;container.closest('.teacher-day-info')?.classList.toggle('has-homework',!!items.length);
  });

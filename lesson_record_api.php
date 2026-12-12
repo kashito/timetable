@@ -95,7 +95,7 @@ if($action==='edit'){
   // カルテ一覧から宿題も同時に編集できる。空欄は『宿題なし』として保存。
   if(array_key_exists('homework',$in)) $existing['homework']=(string)$in['homework'];
   $existing['updatedAt']=nowIso();
-  $existing=homeworkApplyRefs($key,$existing,$before,$in['homeworkTaskRefs']??null);
+  $existing=homeworkApplyRefs($key,$existing,$before,$in['homeworkTaskRefs']??null,null,$actor['name']);
   $all[$key]=$existing;
   if(!safeJsonWriteAtomic($file,$all)){ http_response_code(500); echo json_encode(['ok'=>false,'error'=>'カルテ編集の保存に失敗しました'],JSON_UNESCAPED_UNICODE); exit; }
   echo json_encode(['ok'=>true,'record'=>$existing+['_revision'=>recordRevision($existing)]],JSON_UNESCAPED_UNICODE); exit;
@@ -157,7 +157,7 @@ if(empty($record['createdAt'])) $record['createdAt']=nowIso();
 $record['updatedAt']=nowIso();
 if(!isset($record['replies']) || !is_array($record['replies'])) $record['replies']=[];
 if(!isset($record['reads']) || !is_array($record['reads'])) $record['reads']=[];
-$record=homeworkApplyRefs($key,$record,$existing,$in['homeworkTaskRefs']??null);
+$record=homeworkApplyRefs($key,$record,$existing,$in['homeworkTaskRefs']??null,null,$actor['name']);
 $all[$key]=$record;
 if(!safeJsonWriteAtomic($file,$all)){ http_response_code(500); echo json_encode(['ok'=>false,'error'=>'保存に失敗しました'],JSON_UNESCAPED_UNICODE); exit; }
 echo json_encode(['ok'=>true,'record'=>$record+['_revision'=>recordRevision($record)]],JSON_UNESCAPED_UNICODE);
