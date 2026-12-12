@@ -39,7 +39,7 @@ function placementLocation($r){return [str_replace('/','-',trim((string)($r['日
 function placementGeometry($r){return array_merge(placementLocation($r),[groupRowTime($r,'開始'),groupRowTime($r,'終了')]);}
 // Confirmation is bound to the current blocker rows, proposed destination and action.
 function placementBlockers($rows,$all,$excluded,$in,$operation,$exact=true,$checkRoom=true){
- $own=array_fill_keys($excluded,true);$hits=[];$exactKeys=[];$sourceRows=[];
+ $own=array_fill_keys($excluded,true);$hits=[];$exactKeys=[];$sourceRows=[];$sharedRecord=false;
  foreach($all as $r)if(isset($own[$r['_sourceKey']??'']))$sourceRows[$r['_sourceKey']]=$r;
  ksort($sourceRows);
  foreach($rows as $r){
@@ -51,6 +51,7 @@ function placementBlockers($rows,$all,$excluded,$in,$operation,$exact=true,$chec
    $same=$exact&&policyKey($other)===$dest;
    if(!$same&&!($checkRoom&&$room!==''&&$room!=='PC'&&$otherRoom===$room&&placementOverlap($r,$other)))continue;
    $hits[$id]=$other;if($same)$exactKeys[$dest]=true;
+   if(canonicalLessonKey(policyKey($other))===canonicalLessonKey($dest))$sharedRecord=true;
   }
  }
  if(!$hits)return [[],[]];
@@ -61,12 +62,21 @@ function placementBlockers($rows,$all,$excluded,$in,$operation,$exact=true,$chec
   $labels[]=implode(' ',array_filter([placementLocation($r)[0],$r['時間番号']??'',groupRowTime($r,'開始').'〜'.groupRowTime($r,'終了'),$r['クラス']??'授業',$r['教室']??'',$r['担当講師']??'',$group?'（連結中）':'',$isFixed?'（確定済み）':'']));
  }
  $list=implode("\n",$labels);
- if($linked)staffFail("次の予定が重なっています。\n".$list."\n連結中の予定は一部を削除できません。連結詳細で解除してからやり直してください。",409);
- $token=hash('sha256',json_encode([$operation,$excluded,$sourceRows,$rows,$hits,$flags],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
- $provided=$in['replacePlacement']??null;
- if(!is_string($provided)||!hash_equals($token,$provided)){
+ $canKeep=!$sharedRecord;
+ $canReplace=!$linked;
+ if(!$canKeep&&!$canReplace)staffFail("次の予定が重なっています。\n".$list."\n同じ出欠・カルテに紐づく連結中の予定です。別授業として重ねる場合は、クラス・講師・種別・科目のいずれかを区別してください。",409);
+ $token=hash('sha256',json_encode([$operation,$excluded,$sourceRows,$rows,$hits,$flags,$canKeep,$canReplace],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
+ $keep=$in['keepPlacement']??null;$replace=$in['replacePlacement']??null;
+ if($canKeep&&is_string($keep)&&hash_equals($token,$keep)&&$replace===null)return [[],[]];
+ if(!$canReplace||!is_string($replace)||!hash_equals($token,$replace)||$keep!==null){
   http_response_code(409);
-  echo json_encode(['ok'=>false,'placementConflict'=>true,'replacementToken'=>$token,'error'=>"次の予定が重なっています。\n".$list."\nこの予定を時間割から削除して、変更を保存しますか？ カルテ・出欠・資料は保管します。"],JSON_UNESCAPED_UNICODE);exit;
+  $detail=$canKeep
+   ? ($canReplace?'既存の予定を残して重ねるか、既存の予定を外すか選んでください。':'連結中の予定は削除せず、残したまま重ねられます。')
+   : '登録内容が同じため、2件を残すと出欠・カルテを区別できません。重複予定を外すか、クラス・講師・種別・科目を区別してください。';
+  $issue=['ok'=>false,'placementConflict'=>true,'error'=>"次の予定が重なっています。\n".$list."\n".$detail];
+  if($canKeep)$issue['overlapToken']=$token;
+  if($canReplace)$issue['replacementToken']=$token;
+  echo json_encode($issue,JSON_UNESCAPED_UNICODE);exit;
  }
  return [$hits,$exactKeys];
 }

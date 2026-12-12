@@ -57,7 +57,7 @@ if($conflicts){
  $provided=$in['resolveCopyConflict']??null;
  if(!is_string($provided)||!hash_equals($token,$provided)){
   http_response_code(409);
-  $detail=$removed?'表示されている重複授業は時間割から外します。以前の出欠・カルテ・資料は保管します。':'時間割に授業はありません。以前の記録は削除せず、保管してから複製します。';
+  $detail=$removed?'同じ登録内容のため、残したままでは出欠・カルテを区別できません。重複授業を外す場合も、以前の記録は保管します。':'時間割に授業はありません。以前の記録は削除せず、保管してから複製します。';
   echo json_encode(['ok'=>false,'copyConflict'=>true,'copyToken'=>$token,'replacesLessons'=>(bool)$removed,
    'error'=>implode("\n",$labels)."\n".$detail],JSON_UNESCAPED_UNICODE);exit;
  }

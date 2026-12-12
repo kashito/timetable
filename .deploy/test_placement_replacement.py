@@ -48,6 +48,36 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(self.read('class_state.json')[archive]['attendance'],{'検証':'欠席'})
         self.assertEqual(self.read('student_attachments.json')[0]['key'],archive)
 
+    def test_keep_matching_record_identity_is_never_offered(self):
+        origin={**f.row(4),'_追加ID':'origin'}
+        destination={**f.row(5),'_追加ID':'old'}
+        self.write('added_lessons.json',[origin,destination])
+        payload=dict(action='update',sourceKey='ADD:origin',row={**destination,'_追加ID':'origin'})
+        before=self.snapshot();code,j=self.post('lesson_add_api.php',payload)
+        self.assertEqual(code,409,j);self.assertNotIn('overlapToken',j)
+        code,j=self.post('lesson_add_api.php',dict(payload,keepPlacement=j['replacementToken']))
+        self.assertEqual(code,409,j);self.assertEqual(before,self.snapshot())
+
+    def test_keep_different_lessons_in_same_room_preserves_both_records(self):
+        origin={**f.row(4),'_追加ID':'origin'}
+        destination={**f.row(5),'_追加ID':'blocker','クラス':'別クラス'}
+        moved={**f.row(5),'_追加ID':'origin'}
+        self.write('added_lessons.json',[origin,destination])
+        self.write('lesson_records.json',{f.key(origin):{'memo':'移動元'},f.key(destination):{'memo':'既存の授業'}})
+        self.write('class_state.json',{f.key(destination):{'attendance':{'検証':'出席'}}})
+        payload=dict(action='update',sourceKey='ADD:origin',row=moved)
+        before=self.snapshot();code,j=self.post('lesson_add_api.php',payload)
+        self.assertEqual(code,409,j);self.assertIn('replacementToken',j)
+        code,k=self.post('lesson_add_api.php',dict(payload,keepPlacement='stale'))
+        self.assertEqual(code,409,k);self.assertEqual(before,self.snapshot())
+        code,k=self.post('lesson_add_api.php',dict(payload,keepPlacement=j['overlapToken']))
+        self.assertEqual(code,200,k)
+        self.assertNotIn('ADD:blocker',self.read('edited_lessons.json'))
+        self.assertEqual(self.read('lesson_records.json')[f.key(destination)]['memo'],'既存の授業')
+        self.assertEqual(self.read('lesson_records.json')[f.key(moved)]['memo'],'移動元')
+        self.assertEqual(self.read('class_state.json')[f.key(destination)]['attendance'],{'検証':'出席'})
+        self.assertEqual(self.read('lesson_move_archive.json'),{})
+
     def test_resize_checks_only_extension_and_requires_fresh_confirmation(self):
         origin={**f.row(),'_追加ID':'origin'}
         shared={**origin,'_追加ID':'shared','クラス':'元から同席','開始':'18:30','終了':'19:10'}
@@ -129,3 +159,7 @@ class PlacementTests(unittest.TestCase):
         before=self.snapshot();code,j=self.lengthen(group,plan)
         self.assertEqual(code,409,j);self.assertIn('連結中',j['error']);self.assertNotIn('replacementToken',j)
         self.assertEqual(before,self.snapshot())
+        code,k=self.lengthen(group,plan,keepPlacement=j['overlapToken'])
+        self.assertEqual(code,200,k);self.assertEqual(k['group']['slots'],'⑤⑥⑦')
+        self.assertEqual(self.read('lesson_groups.json')[group2['id']],group2)
+        self.assertNotIn('ADD:other-6',self.read('edited_lessons.json'))

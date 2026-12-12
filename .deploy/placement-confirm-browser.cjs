@@ -12,7 +12,7 @@ const {boundary}=require('./homework-detail-browser.cjs');
     const writes=[]; const replacementToken='fixture-token';
     await c.route('**/lesson_resize_api.php',r=>{
      const payload=r.request().postDataJSON();writes.push(payload);
-     if(!payload.replacePlacement)return r.fulfill({status:409,json:{ok:false,placementConflict:true,replacementToken,error:'次の予定が重なっています。\n2026-10-07 ③ 15:10〜15:50 検証用の別授業 青\nこの予定を時間割から削除して、変更を保存しますか？'}});
+     if(!payload.replacePlacement&&!payload.keepPlacement)return r.fulfill({status:409,json:{ok:false,placementConflict:true,replacementToken,overlapToken:'keep-fixture',error:'次の予定が重なっています。\n2026-10-07 ③ 15:10〜15:50 検証用の別授業 青\nこの予定を時間割から削除して、変更を保存しますか？'}});
      return r.fulfill({json:{ok:true,start:payload.expectedStart,end:payload.time}});
     });
     await p.goto('https://test.local/schedule_generator.php');
@@ -29,7 +29,11 @@ const {boundary}=require('./homework-detail-browser.cjs');
     operation=invoke();await dialog.waitFor();
     await press(dialog.getByRole('button',{name:'予定を削除して変更する'}));
     assert.equal(await operation,200);assert.equal(writes.length,3);
-    assert.equal(writes[2].replacePlacement,replacementToken);assert.deepEqual(reports,[]);
+    assert.equal(writes[2].replacePlacement,replacementToken);
+    operation=invoke();await dialog.waitFor();
+    await press(dialog.getByRole('button',{name:'既存の予定を残して続行する'}));
+    assert.equal(await operation,200);assert.equal(writes.length,5);
+    assert.equal(writes[4].keepPlacement,'keep-fixture');assert.equal(writes[4].replacePlacement,undefined);assert.deepEqual(reports,[]);
     console.log((mobile?'Mobile':'Desktop')+' generator: named blocker, safe default, cancel and explicit replacement confirmed');
    }finally{await c.close();}
   }

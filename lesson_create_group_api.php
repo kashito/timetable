@@ -69,7 +69,7 @@ if($conflicts){
  $token=hash('sha256',json_encode([$hash,$conflicts],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
  $provided=$in['resolveCreateConflict']??null;
  if(!is_string($provided)||!hash_equals($token,$provided)){
-  $detail=$removed?'重複する授業は時間割から外します。以前の出欠・カルテ・資料は保管します。':'空き枠に残っていた以前の出欠・カルテ・資料は、削除せず保管してから登録します。';
+  $detail=$removed?'同じ登録内容のため、残したままでは出欠・カルテを区別できません。重複授業を外す場合も、以前の記録は保管します。':'空き枠に残っていた以前の出欠・カルテ・資料は、削除せず保管してから登録します。';
   http_response_code(409);echo json_encode(['ok'=>false,'createConflict'=>true,'replacementToken'=>$token,'replacesLessons'=>(bool)$removed,
    'error'=>implode("\n",$labels)."\n".$detail],JSON_UNESCAPED_UNICODE);exit;
  }
