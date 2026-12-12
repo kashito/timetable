@@ -3,3 +3,4 @@
 @media(max-width:640px){.teacher-open-shifts{font-size:12px;padding:5px 7px}.teacher-open-shifts summary{min-height:32px}.teacher-open-shifts[open]{max-height:50vh}.teacher-open-slot{font-size:11px}}
 
 .teacher-open-person summary{font-weight:600}.teacher-open-slot-keys{display:block;font-size:12px;overflow-wrap:anywhere;color:#086c60}.teacher-open-person>div{margin-top:5px}
+.teacher-open-count{display:inline-block;white-space:nowrap;margin-inline-end:.2em;font-variant-numeric:tabular-nums}
