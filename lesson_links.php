@@ -84,3 +84,33 @@ function saveLessonMove($oldRow,$newRow,$edits,$input=[],$replacement=[],$replac
   unset($aliases[$next]);$aliases[$old]=$next;$changes[$dir.'/lesson_key_aliases.json']=$aliases;
   return safeDataTransaction($changes);
 }
+
+// Archive prior occurrence data before reusing destination keys. Does not
+// write anything until the caller commits all new rows and metadata together.
+function preserveLessonPlacementConflicts($dir,$conflicts,$removed,$actor,&$records,&$states,&$fixed,&$rooms,&$aliases,&$files,&$changes){
+if($conflicts){
+ $log=readJsonStrict($dir.'/lesson_move_archive.json');
+ $maps=['lesson_records.json'=>&$records,'class_state.json'=>&$states,'lesson_fixed.json'=>&$fixed,'room_overrides.json'=>&$rooms];
+ $fileChanged=false;$aliasChanged=false;
+ foreach($conflicts as $key=>$info){
+  $canonical=$info['prior'][5];
+  if($canonical!==$key){
+   // The canonical occurrence belongs to the moved lesson. Keep that data,
+   // and flatten earlier links before freeing this old slot for a new lesson.
+   foreach($aliases as $alias=>$value)if($alias!==$key&&canonicalLessonKey($alias)===$canonical)$aliases[$alias]=$canonical;
+   foreach($files as &$f)if(($f['key']??'')===$key){$f['key']=$canonical;$fileChanged=true;}unset($f);
+   $log['ARCHIVE:'.bin2hex(random_bytes(12))]=['fromKey'=>$key,'at'=>date('c'),'by'=>$actor['name'],'movedTo'=>$canonical];
+   unset($aliases[$key]);$aliasChanged=true;
+  }
+  $beforeFiles=$files;$beforeAliases=$aliases;
+  foreach($files as $i=>$f)if(isset($aliases[$f['key']??''])&&canonicalLessonKey($f['key'])===$key)$files[$i]['key']=$key;
+  placementArchiveKey($key,$maps,$files,$aliases,$log,$actor['name']);
+  $fileChanged=$fileChanged||$beforeFiles!==$files;$aliasChanged=$aliasChanged||$beforeAliases!==$aliases;
+ }
+ foreach($maps as $name=>$map)$changes[$dir.'/'.$name]=$map;
+ $changes[$dir.'/lesson_move_archive.json']=$log;
+ if($fileChanged)$changes[$dir.'/student_attachments.json']=$files;
+ if($aliasChanged)$changes[$dir.'/lesson_key_aliases.json']=$aliases;
+ if($removed)$changes[$dir.'/edited_lessons.json']=placementMarkRemoved(readJsonStrict($dir.'/edited_lessons.json'),$removed);
+}
+}

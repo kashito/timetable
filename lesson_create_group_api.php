@@ -40,8 +40,8 @@ if($retry){
 }
 $all=policyRows();$records=readJsonStrict($dir.'/lesson_records.json');$states=readJsonStrict($dir.'/class_state.json');
 $fixed=readJsonStrict($dir.'/lesson_fixed.json');$rooms=readJsonStrict($dir.'/room_overrides.json');$files=readJsonStrict($dir.'/student_attachments.json');$ng=readJsonStrict($dir.'/teacher_ng.json');
-$occupied=[];foreach($all as $r)if(empty($r['日区分']))$occupied[canonicalLessonKey(policyKey($r))]=true;
-foreach($files as $f)if(!empty($f['key']))$occupied[canonicalLessonKey($f['key'])]=true;
+$aliases=readJsonStrict($dir.'/lesson_key_aliases.json');
+$occupied=[];foreach($all as $r)if(empty($r['日区分']))$occupied[policyKey($r)][]=$r;
 // Empty save placeholders are not scheduled lessons. Be conservative: any
 // attendance, readiness, note, or unknown state field must still block reuse.
 function creationStateIsEmpty($state){
@@ -52,23 +52,49 @@ function creationStateIsEmpty($state){
  if(isset($state['attendance'])&&(!is_array($state['attendance'])||count($state['attendance'])!==0))return false;
  return true;
 }
-$emptyStates=[];$rows=[];$previousEnd=null;
+$emptyStates=[];$rows=[];$previousEnd=null;$conflicts=[];$removed=[];$labels=[];$fresh=[];
 foreach(array_slice(array_keys($slots),$index,$count) as $i=>$slot){
  $r=$row;$r['時間番号']=$slot;$r['開始']=$i===0?$row['開始']:$slots[$slot][0];$r['終了']=$i===$count-1?$row['終了']:$slots[$slot][1];
  foreach(['開始','終了'] as $field)if(!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$r[$field]))staffFail('開始・終了時刻を確認してください。',400);
  if($r['開始']>=$r['終了']||($previousEnd!==null&&$previousEnd>$r['開始']))staffFail('授業時間が重ならないように開始・終了を確認してください。',400);
  $previousEnd=$r['終了'];$key=policyKey($r);
- if(canonicalLessonKey($key)!==$key||isset($occupied[$key])||isset($records[$key])||(isset($states[$key])&&!creationStateIsEmpty($states[$key]))||isset($fixed[$key])||isset($rooms[$key]))staffFail($slot.'に同じ授業または以前の記録があります。新しい授業は追加していません。配置済みのコマを連結するか、連結詳細から延長してください。',409);
- if(isset($states[$key]))$emptyStates[$key]=$states[$key];
- guardRoomSharing($r,'',$in);
- if(empty($in['overrideNg']))foreach($ng as $n)if(($n['teacher']??'')===$r['担当講師']&&str_replace('/','-',$n['date']??'')===$date&&(!empty($n['allDay'])||in_array($slot,$n['slots']??[],true)))policyConflict('ngConflict',$r['担当講師'].'先生は '.$date.' '.$slot.' がNG登録されています。選んだ全コマを追加して連結しますか？');
+ $canonical=canonicalLessonKey($key);$existing=$occupied[$key]??[];$fresh[$key]=$key;
+ if(isset($aliases[$key])&&($canonical===$key||isset($aliases[$canonical])))staffFail($slot.'の移動履歴を確認できません。予定は変更していません。',409);
+ foreach($existing as $hit){
+  if(groupForSource($hit['_sourceKey']))staffFail($slot.'に連結中の授業があります。既存の連結詳細から延長するか、連結を解除してからやり直してください。',409);
+  $removed[$hit['_sourceKey']]=$hit;
+ }
+ $attached=array_values(array_filter($files,fn($f)=>!empty($f['key'])&&($f['key']===$key||($canonical===$key&&canonicalLessonKey($f['key'])===$key))));
+ $prior=[$records[$key]??null,$states[$key]??null,$fixed[$key]??null,$rooms[$key]??null,$aliases[$key]??null,$canonical,$attached];
+ if($existing||isset($records[$key])||(isset($states[$key])&&!creationStateIsEmpty($states[$key]))||isset($fixed[$key])||isset($rooms[$key])||isset($aliases[$key])||$attached){
+  $conflicts[$key]=['rows'=>$existing,'prior'=>$prior];
+  if($existing){
+   foreach($existing as $hit)$labels[]=implode(' ',array_filter([$date,$slot,$hit['クラス']??'授業',$hit['担当講師']??'',$hit['教室']??'',!empty($fixed[$canonical]['fixed'])?'（確定済み）':'']));
+  }else $labels[]=$date.' '.$slot.'：時間割に表示されない以前の記録・移動履歴';
+ }elseif(isset($states[$key]))$emptyStates[$key]=$states[$key];
  $r['_追加ID']='ADD-'.date('YmdHis').'-'.bin2hex(random_bytes(8));$r['_追加日時']=date('c');$r['_sourceKey']='ADD:'.$r['_追加ID'];
  $r['_連結追加要求ID']=$requestId;$r['_連結追加要求Hash']=$hash;$rows[]=$r;
 }
-[$group,$record]=buildLessonGroup($rows,$records,$actor,$meal);
+if($conflicts){
+ $token=hash('sha256',json_encode([$hash,$conflicts],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE));
+ $provided=$in['resolveCreateConflict']??null;
+ if(!is_string($provided)||!hash_equals($token,$provided)){
+  $detail=$removed?'重複する授業は時間割から外します。以前の出欠・カルテ・資料は保管します。':'空き枠に残っていた以前の出欠・カルテ・資料は、削除せず保管してから登録します。';
+  http_response_code(409);echo json_encode(['ok'=>false,'createConflict'=>true,'replacementToken'=>$token,'replacesLessons'=>(bool)$removed,
+   'error'=>implode("\n",$labels)."\n".$detail],JSON_UNESCAPED_UNICODE);exit;
+ }
+}
+foreach($rows as $r){
+ $slot=$r['時間番号'];
+ guardRoomSharing($r,'',$in,array_keys($removed));
+ if(empty($in['overrideNg']))foreach($ng as $n)if(($n['teacher']??'')===$r['担当講師']&&str_replace('/','-',$n['date']??'')===$date&&(!empty($n['allDay'])||in_array($slot,$n['slots']??[],true)))policyConflict('ngConflict',$r['担当講師'].'先生は '.$date.' '.$slot.' がNG登録されています。選んだ全コマを追加して連結しますか？');
+}
+$changes=[];
+preserveLessonPlacementConflicts($dir,$conflicts,$removed,$actor,$records,$states,$fixed,$rooms,$aliases,$files,$changes);
+[$group,$record]=buildLessonGroup($rows,$records,$actor,$meal,$fresh);
 foreach($rows as &$r){$r['_連結追加ID']=$group['id'];$added[]=$r;$states[policyKey($r)]=['publicNote'=>$r['備考'],'ready'=>false,'attendance'=>[],'updatedAt'=>date('c'),'updatedBy'=>$actor['name']];}unset($r);
 // Retain the exact old placeholder with the new group; never discard it.
 if($emptyStates)$group['creationHistory']=['emptyStates'=>$emptyStates];
 $group['snapshot']=$rows;$groups[$group['id']]=$group;$records[$group['key']]=$record;
-if(!safeDataTransaction([$dir.'/added_lessons.json'=>$added,$dir.'/class_state.json'=>$states,$dir.'/lesson_groups.json'=>$groups,$dir.'/lesson_records.json'=>$records]))staffFail('連結した授業を保存できませんでした。入力内容を残して再度お試しください。',500);
+if(!safeDataTransaction(array_replace($changes,[$dir.'/added_lessons.json'=>$added,$dir.'/class_state.json'=>$states,$dir.'/lesson_groups.json'=>$groups,$dir.'/lesson_records.json'=>$records])))staffFail('連結した授業を保存できませんでした。入力内容を残して再度お試しください。',500);
 echo json_encode(['ok'=>true,'rows'=>$rows,'group'=>groupSummary($group,$rows)],JSON_UNESCAPED_UNICODE);

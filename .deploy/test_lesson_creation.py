@@ -238,6 +238,44 @@ class LessonCreationTests(unittest.TestCase):
         self.write('class_state.json',{key(row(8)):{'attendance':{'検証生徒':'出席'}}});before=self.snapshot()
         code,j=self.create();self.assertEqual(code,409,j);self.assertEqual(before,self.snapshot())
 
+    def test_new_linked_5_6_preserves_hidden_records_and_requires_current_confirmation(self):
+        p=self.payload(2,4);p['row']['教室']='PC'
+        destination=key(row(5))
+        prev={'memo':'旧カルテ','homework':'旧宿題'}
+        self.write('lesson_records.json',{destination:prev})
+        self.write('class_state.json',{destination:{'attendance':{'試験':'出席'}}})
+        self.write('student_attachments.json',[{'key':destination,'id':'old-file'}])
+        self.write('lesson_move_archive.json',{})
+        before=self.snapshot()
+        code,issue=self.create(p)
+        self.assertEqual(code,409,issue); self.assertTrue(issue['createConflict'])
+        self.assertFalse(issue['replacesLessons']); self.assertIn('⑥',issue['error'])
+        self.assertEqual(before,self.snapshot())
+        self.write('class_state.json',{destination:{'attendance':{'試験':'遅刻'}}})
+        before=self.snapshot()
+        code,changed=self.create(dict(p,resolveCreateConflict=issue['replacementToken']))
+        self.assertEqual(code,409,changed); self.assertNotEqual(changed['replacementToken'],issue['replacementToken'])
+        self.assertEqual(before,self.snapshot())
+        allowed=dict(p,resolveCreateConflict=changed['replacementToken'])
+        code,j=self.create(allowed)
+        self.assertEqual(code,200,j);self.assertEqual(j['group']['slots'],'⑤⑥')
+        archived_file,archive=next(iter(self.read('lesson_move_archive.json').items()))
+        self.assertEqual(archive['records']['class_state.json']['attendance'],{'試験':'遅刻'})
+        self.assertEqual(archive['records']['lesson_records.json'],prev)
+        self.assertEqual(self.read('student_attachments.json')[0]['key'],archived_file)
+        self.assertNotIn('旧カルテ',self.read('lesson_records.json')[j['group']['key']]['memo'])
+        before=self.snapshot()
+        code,retry=self.create(allowed)
+        self.assertEqual(code,200,retry);self.assertTrue(retry['replayed']);self.assertEqual(before,self.snapshot())
+
+    def test_new_linked_does_not_replace_member_of_active_group(self):
+        p=self.payload(2,4)
+        old=row(5);old['_追加ID']='active'
+        self.write('added_lessons.json',[old])
+        self.write('lesson_groups.json',{'group':{'active':True,'id':'group','key':'GROUP:group','sources':['ADD:active']}})
+        before=self.snapshot();code,j=self.create(p)
+        self.assertEqual(code,409,j);self.assertNotIn('replacementToken',j);self.assertEqual(before,self.snapshot())
+
     def test_empty_orphan_states_do_not_block_two_period_creation(self):
         p=self.payload(2,8);p['row']['教室']='PC';p['row']['備考']=''
         prior={key(row(i)):dict(publicNote='',ready=False,attendance={},updatedAt='old',updatedBy='previous') for i in [8,9]}

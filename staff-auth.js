@@ -28,13 +28,13 @@
   window.StaffAuth={ready,page,refresh:refreshSession,get user(){return session.user;},async api(payload){const r=await fetch('staff_auth_api.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'操作に失敗しました');if(j.csrf)session.csrf=j.csrf;if(j.user)session.user=j.user;return j;}};
   ready.then(j=>{if(j.user?.role==='admin'&&!j.user.mustChange){const s=document.createElement('script');s.src='codex-memos.js?v=20260916-r54-ready';document.head.append(s);}}).catch(()=>{});
   ready.then(j=>{if(j.user&&!j.user.mustChange){const style=document.createElement('link');style.rel='stylesheet';style.href='recording-tools.css?v=20261008-checkbox-events';document.head.append(style);const script=document.createElement('script');script.src='recording-tools.js?v=20261212-detail-shortcuts';document.head.append(script);const links=document.createElement('script');links.src='test-result-links.js?v=20260916-r53';document.head.append(links);}}).catch(()=>{});
-  function confirmReplacement(message){
+  function confirmReplacement(message,buttonLabel='予定を削除して変更する',dialogLabel='重なっている予定の確認'){
     if(!document.body||typeof HTMLDialogElement==='undefined')return Promise.resolve(confirm(message));
-    const box=document.createElement('dialog');box.setAttribute('aria-label','重なっている予定の確認');box.className='ws-dialog';
+    const box=document.createElement('dialog');box.setAttribute('aria-label',dialogLabel);box.className='ws-dialog';
     box.style.cssText='max-width:min(34rem,calc(100vw - 2rem));max-height:85vh;overflow:auto';
     const detail=document.createElement('p');detail.style.whiteSpace='pre-wrap';detail.textContent=message;
     const cancel=document.createElement('button'),replace=document.createElement('button');
-    cancel.type=replace.type='button';cancel.textContent='キャンセル';replace.textContent='予定を削除して変更する';
+    cancel.type=replace.type='button';cancel.textContent='キャンセル';replace.textContent=buttonLabel;
     cancel.className='ws-button';replace.className='ws-button primary';cancel.autofocus=true;
     const controls=document.createElement('div');controls.className='ws-controls';controls.append(cancel,replace);
     box.append(detail,controls);document.body.append(box);
@@ -60,13 +60,14 @@
     let response=await send();
     for(let retry=0;retry<6&&response.status===409&&typeof options.body==='string';retry++){
       const issue=await response.clone().json().catch(()=>({}));
-      const field=issue.placementConflict&&typeof issue.replacementToken==='string'?'replacePlacement':issue.studentNgConflict?'overrideStudentNg':issue.fixedConflict?'overrideFixed':issue.roomConflict?'overrideRoom':issue.ngConflict?'overrideNg':issue.recordConflict?'archiveDestination':'';
+      const create=url.pathname.endsWith('/lesson_create_group_api.php')&&issue.createConflict===true&&typeof issue.replacementToken==='string';
+      const field=create?'resolveCreateConflict':issue.placementConflict&&typeof issue.replacementToken==='string'?'replacePlacement':issue.studentNgConflict?'overrideStudentNg':issue.fixedConflict?'overrideFixed':issue.roomConflict?'overrideRoom':issue.ngConflict?'overrideNg':issue.recordConflict?'archiveDestination':'';
       if(!field)break;
-      if(field==='replacePlacement'){
-        if(!await confirmReplacement(issue.error))return new Response(JSON.stringify({ok:false,error:'変更をキャンセルしました。予定は変更していません。'}),{status:409,headers:{'Content-Type':'application/json'}});
+      if(field==='replacePlacement'||create){
+        if(!await confirmReplacement(issue.error,create?(issue.replacesLessons?'重複予定を外して登録する':'以前の記録を保管して登録する'):undefined,create?'連結授業の登録確認':undefined))return new Response(JSON.stringify({ok:false,error:'変更をキャンセルしました。予定は変更していません。'}),{status:409,headers:{'Content-Type':'application/json'}});
       }else if(!confirm(issue.error))break;
       let payload;try{payload=JSON.parse(options.body);}catch(e){break;}
-      payload[field]=field==='replacePlacement'?issue.replacementToken:true;if(issue.studentNgConflict)payload.studentNgRevision=issue.studentNgRevision;options={...options,body:JSON.stringify(payload)};
+      payload[field]=(field==='replacePlacement'||create)?issue.replacementToken:true;if(issue.studentNgConflict)payload.studentNgRevision=issue.studentNgRevision;options={...options,body:JSON.stringify(payload)};
       response=await send();
     }
     if(required&&(response.status===401||(response.status===403&&(await response.clone().json().catch(()=>({}))).error==='画面を再読み込みして、もう一度操作してください。')))showReauth();
