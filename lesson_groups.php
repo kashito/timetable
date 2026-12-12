@@ -7,9 +7,9 @@ function logicalRecordKey($key){
 }
 function homeworkRevisionRecord($record){if(isset($record['_homeworkRefSeedRevision'])){$copy=$record;unset($copy['homeworkTaskRefs'],$copy['_homeworkRefSeedRevision']);if(hash_equals((string)$record['_homeworkRefSeedRevision'],hash('sha256',json_encode($copy,JSON_UNESCAPED_UNICODE))))return $copy;}return $record;}
 function recordRevision($record){return hash('sha256',json_encode(homeworkRevisionRecord($record),JSON_UNESCAPED_UNICODE));}
-function commonGroupRecord($g,$records,$rows=null){
+function commonGroupRecord($g,$records,$rows=null,$keyOverrides=[]){
  $record=$records[$g['key']]??[];$rows=$rows??groupRows($g);$archive=$record['sourceRecords']??[];$history=$record['recordHistory']??[];
- foreach($rows as $r){$key=canonicalLessonKey(policyKey($r));$old=$records[$key]??[];if(!$old)continue;
+ foreach($rows as $r){$raw=policyKey($r);$key=$keyOverrides[$raw]??canonicalLessonKey($raw);$old=$records[$key]??[];if(!$old)continue;
   if(!empty($old['sourceRecords'])){foreach($old['sourceRecords'] as $sourceKey=>$source)if(!isset($archive[$sourceKey]))$archive[$sourceKey]=$source;foreach($old['recordHistory']??[] as $identity=>$snapshot)$history[$identity]=$snapshot;$snapshot=$old;unset($snapshot['sourceRecords'],$snapshot['recordHistory']);$history[recordRevision($snapshot)]=$snapshot;}
   elseif(!isset($archive[$key]))$archive[$key]=$old;
  }
@@ -27,12 +27,12 @@ function detachGroupRecords($g,$rows,$records){
  $common=commonGroupRecord($g,$records,$rows);foreach($rows as $r){$key=canonicalLessonKey(policyKey($r));$copy=$common;$copy['sourceRecords']=$common['sourceRecords']??[];$copy['eventKey']=$key;$copy['slot']=$r['時間番号'];$copy['detachedFrom']=$g['key'];unset($copy['groupId']);$records[$key]=$copy;}return $records;
 }
 function lgCompatible($a,$b){foreach(['クラス','担当講師','種別','科目','教室'] as $f)if(trim((string)($a[$f]??''))!==trim((string)($b[$f]??'')))return false;return str_replace('/','-',$a['日付']??'')===str_replace('/','-',$b['日付']??'');}
-function buildLessonGroup($rows,$records,$actor,$mealBreak=false){
+function buildLessonGroup($rows,$records,$actor,$mealBreak=false,$keyOverrides=[]){
  $id=bin2hex(random_bytes(12));$key='GROUP:'.$id;$g=['id'=>$id,'key'=>$key,'sources'=>array_column($rows,'_sourceKey'),'snapshot'=>$rows,'active'=>true,'mealBreak'=>$mealBreak,'createdAt'=>date('c'),'createdBy'=>$actor['name']];$summary=groupSummary($g,$rows);$memo=[];$memoSeen=[];$homework=[];$dueHomework=[];
- foreach($rows as $r){$record=$records[canonicalLessonKey(policyKey($r))]??[];if(trim((string)($record['memo']??''))!==''&&!isset($memoSeen[$record['memo']])){$memo[]='【'.$r['時間番号'].'】'."\n".$record['memo'];$memoSeen[$record['memo']]=true;}if(trim((string)($record['homework']??''))!=='')$homework[]=$record['homework'];foreach(preg_split('/\R/u',trim((string)($record['dueHomework']??''))) as $line)if(trim($line)!=='')$dueHomework[]=trim($line);}
+ foreach($rows as $r){$raw=policyKey($r);$record=$records[$keyOverrides[$raw]??canonicalLessonKey($raw)]??[];if(trim((string)($record['memo']??''))!==''&&!isset($memoSeen[$record['memo']])){$memo[]='【'.$r['時間番号'].'】'."\n".$record['memo'];$memoSeen[$record['memo']]=true;}if(trim((string)($record['homework']??''))!=='')$homework[]=$record['homework'];foreach(preg_split('/\R/u',trim((string)($record['dueHomework']??''))) as $line)if(trim($line)!=='')$dueHomework[]=trim($line);}
  $record=['eventKey'=>$key,'date'=>$summary['date'],'slot'=>$summary['slots'],'className'=>$summary['className'],'teacher'=>$summary['teacher'],'room'=>$summary['room'],'subject'=>$rows[0]['科目']??'','memo'=>implode("\n\n",$memo),'homework'=>implode("\n",array_unique($homework)),'dueHomework'=>implode("\n",array_unique($dueHomework)),'author'=>$actor['name'],'createdAt'=>date('c'),'updatedAt'=>date('c'),'groupId'=>$id,'replies'=>[],'reads'=>[]];
  // Full original records remain available as history, including conflicting values.
- $records[$key]=$record;$record=commonGroupRecord($g,$records,$rows);require_once __DIR__.'/homework_explanation.php';$record=homeworkDecorateRecord($key,$record,$rows);
+ $records[$key]=$record;$record=commonGroupRecord($g,$records,$rows,$keyOverrides);require_once __DIR__.'/homework_explanation.php';$record=homeworkDecorateRecord($key,$record,$rows);
  return [$g,$record];
 }
 function groupRows($group,$allRows=null){$allRows=$allRows??policyRows();$by=[];foreach($allRows as $r)$by[$r['_sourceKey']]=$r;$rows=[];foreach($group['sources']??[] as $s)if(isset($by[$s]))$rows[]=$by[$s];return $rows;}

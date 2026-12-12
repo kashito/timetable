@@ -10,10 +10,10 @@ function policyRows(){
 function policyConflict($flag,$message){http_response_code(409);header('Content-Type: application/json; charset=utf-8');echo json_encode(['ok'=>false,$flag=>true,'error'=>$message],JSON_UNESCAPED_UNICODE);exit;}
 function guardFixedLesson($key,$in){$all=readJsonStrict(__DIR__.'/data/lesson_fixed.json');$key=canonicalLessonKey($key);if(!empty($all[$key]['fixed'])&&empty($in['overrideFixed']))policyConflict('fixedConflict','この授業は「予定を固定」済みで、生徒にも固定として表示されています。それでも変更しますか？');}
 function scheduleFieldsChanged($a,$b){foreach(['日付','時間番号','クラス','種別','担当講師','教室','開始','終了','科目'] as $f){$x=trim((string)($a[$f]??''));$y=trim((string)($b[$f]??''));if($f==='日付'){$x=str_replace('/','-',$x);$y=str_replace('/','-',$y);}if($x!==$y)return true;}return false;}
-function guardRoomSharing($row,$source,$in){
+function guardRoomSharing($row,$source,$in,$excluded=[]){
  $room=trim((string)($row['教室']??''));if($room===''||$room==='PC'||!empty($in['overrideRoom']))return;
  $date=str_replace('/','-',$row['日付']??'');$clashes=[];
- foreach(policyRows() as $r){if(($r['_sourceKey']??'')===$source||!empty($r['日区分'])||str_replace('/','-',$r['日付']??'')!==$date||($r['教室']??'')!==$room)continue;
+ foreach(policyRows() as $r){if(($r['_sourceKey']??'')===$source||in_array($r['_sourceKey']??'',$excluded,true)||!empty($r['日区分'])||str_replace('/','-',$r['日付']??'')!==$date||($r['教室']??'')!==$room)continue;
   $overlap=($r['時間番号']??'')===($row['時間番号']??'');
   if(!empty($r['開始'])&&!empty($r['終了'])&&!empty($row['開始'])&&!empty($row['終了']))$overlap=$r['開始']<$row['終了']&&$row['開始']<$r['終了'];
   if($overlap)$clashes[]=$r['クラス']??'授業';

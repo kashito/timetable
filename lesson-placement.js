@@ -3,7 +3,7 @@ let active=false;const esc=Workspace.esc;
 async function show(sourceKey,target=null){
  if(active||StaffAuth.user?.role!=='admin')return null;active=true;
  let dialog=document.getElementById('lessonPlacementDialog');if(!dialog){dialog=document.createElement('dialog');dialog.id='lessonPlacementDialog';dialog.className='ws-dialog';document.body.appendChild(dialog);}
- dialog.innerHTML=`<div class="ws-dialog-inner"><div class="ws-dialog-head"><h2>${target?'別の日へ移動・コピー':'次のコマへ複製'}</h2><button class="ws-button" data-placement-cancel>キャンセル</button></div><div class="ws-dialog-body" id="placementBody"></div><div class="ws-dialog-foot"><span id="placementMessage" class="ws-message" role="status">授業を確認中…</span><button class="ws-button" id="placementMove" ${target?'':'hidden'} disabled>移動する</button><button class="ws-button primary" id="placementCopy" disabled>${target?'コピーする':'複製する'}</button></div></div>`;
+ dialog.innerHTML=`<div class="ws-dialog-inner"><div class="ws-dialog-head"><h2>${target?'別の日へ移動・コピー':'次のコマへ複製'}</h2><button class="ws-button" data-placement-cancel>キャンセル</button></div><div class="ws-dialog-body" id="placementBody"></div><div class="ws-dialog-foot"><span id="placementMessage" class="ws-message" style="white-space:pre-line" role="status">授業を確認中…</span><button class="ws-button" id="placementMove" ${target?'':'hidden'} disabled>移動する</button><button class="ws-button primary" id="placementCopy" disabled>${target?'コピーする':'複製する'}</button></div></div>`;
  let busy=false,resolve,data;const outcome=new Promise(r=>resolve=r),body=dialog.querySelector('#placementBody'),message=dialog.querySelector('#placementMessage'),copy=dialog.querySelector('#placementCopy'),move=dialog.querySelector('#placementMove');
  const pending=on=>{busy=on;dialog.querySelectorAll('button,input,select').forEach(e=>e.disabled=on);};
  const close=value=>{if(busy)return;dialog.close();active=false;resolve(value);};
@@ -20,13 +20,28 @@ async function show(sourceKey,target=null){
   pending(false);move.disabled=!!data.group;if(!target&&data.group){copy.disabled=true;throw new Error('連結済みです。連結を解除してから複製してください。');}message.textContent='';
  }catch(e){pending(false);move.disabled=copy.disabled=true;message.textContent=e.message;message.classList.add('error');return outcome;}
  move.onclick=()=>close({action:'move',row:data.row,version:data.version});
- let requestId='',signature='';
+ let requestId='',signature='',confirmation=null;
+ const copyLabel=target?'コピーする':'複製する';
+ const reset=()=>{confirmation=null;copy.textContent=copyLabel;message.textContent='';message.classList.remove('error');};
+ body.addEventListener('change',reset);
  copy.onclick=async()=>{
   if(busy)return;const row=data.row,slots=Object.keys(data.slots),count=target?1:Number(dialog.querySelector('#placementCount').value),targets=target?[target]:slots.slice(slots.indexOf(row['時間番号'])+1,slots.indexOf(row['時間番号'])+1+count).map(slot=>({date:Workspace.iso(row['日付']),slot,room:row['教室']||''}));
   const link=target?false:dialog.querySelector('#placementLink').checked,mealBreak=link&&dialog.querySelector('#placementMealBreak').value==='1',next=JSON.stringify({targets,link,mealBreak});if(next!==signature){signature=next;requestId=crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');}
+  const payload={sourceKey,version:data.version,requestId,targets,link,mealBreak};
+  if(confirmation?.signature===next)payload.resolveCopyConflict=confirmation.token;
   pending(true);message.classList.remove('error');message.textContent='複製を保存中…';
-  try{const result=await Workspace.api('lesson_copy_api.php',{sourceKey,version:data.version,requestId,targets,link,mealBreak});pending(false);close({action:'copied',...result});}
-  catch(e){message.textContent=e.message;message.classList.add('error');pending(false);move.disabled=!!data.group;}
+  try{
+   const response=await fetch('lesson_copy_api.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+   const result=await response.json();
+   if(response.status===409&&result.copyConflict&&typeof result.copyToken==='string'){
+    confirmation={signature:next,token:result.copyToken};
+    message.textContent=result.error;
+    copy.textContent=result.replacesLessons?'重複予定を外して複製する':'以前の記録を保管して複製する';
+    pending(false);move.disabled=!!data.group;dialog.querySelector('[data-placement-cancel]').focus();return;
+   }
+   if(!response.ok||!result.ok)throw new Error(result.error||'複製を保存できませんでした。');
+   pending(false);close({action:'copied',...result});
+  }catch(e){message.textContent=e.message;message.classList.add('error');pending(false);move.disabled=!!data.group;}
  };
  return outcome;
 }

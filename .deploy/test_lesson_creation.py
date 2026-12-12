@@ -18,7 +18,7 @@ import urllib.request
 ROOT = Path(os.environ.get('LESSON_TEST_SOURCE', Path(__file__).resolve().parents[1]))
 PHP = os.environ.get('TIMETABLE_TEST_PHP', 'php')
 FILES = ['attendance_minutes.php','homework_materials.php','api_response.php','homework_explanation.php', 'student_ng_rules.php', 'teacher_shift.php', 'data_safety.php', 'staff_security.php', 'staff_auth_api.php', 'lesson_roster.php', 'lesson_policy.php',
-         'lesson_groups.php', 'lesson_links.php', 'lesson_add_api.php', 'lesson_resize_api.php',
+         'lesson_groups.php', 'lesson_links.php', 'lesson_copy_api.php', 'lesson_add_api.php', 'lesson_resize_api.php',
          'recording_context.php', 'homework_completion.php', 'student_homework_api.php', 'lesson_record_api.php', 'lesson_group_api.php',
          'lesson_group_lengthen_api.php', 'lesson_group_extend_api.php', 'lesson_group_shorten_api.php', 'lesson_create_group_api.php']
 SLOTS = list('①②③④⑤⑥⑦⑧⑨⑩⑪')
@@ -115,6 +115,105 @@ class LessonCreationTests(unittest.TestCase):
         return group, rows
     def plan(self,g): return self.request('lesson_group_lengthen_api.php?id='+g['id'])
     def lengthen(self,g,plan,**extra):return self.post('lesson_group_lengthen_api.php',dict(id=g['id'],version=plan['version'],requestId=secrets.token_hex(16),mealBreak=True,**extra))
+
+    def copy_setup(self, extra=None, link=True, count=1):
+        source=row(4)
+        source['_追加ID']='copy-source'
+        source['教室']='PC'
+        self.write('added_lessons.json',[source]+(extra or []))
+        self.write('lesson_move_archive.json',{})
+        _,j=self.request('lesson_copy_api.php?sourceKey=ADD%3Acopy-source')
+        return source,dict(sourceKey='ADD:copy-source',version=j['version'],requestId=secrets.token_hex(16),
+                           targets=[dict(date=source['日付'],slot=SLOTS[i],room='PC') for i in range(5,5+count)],link=link)
+
+    def test_copy_frees_empty_slot_and_archives_real_data_after_confirmation(self):
+        source,p=self.copy_setup()
+        old=key(row(5))
+        record={'memo':'以前のカルテ','homework':'以前の宿題'}
+        state={'attendance':{'検証生徒':'出席'},'ready':True,'publicNote':'以前の連絡'}
+        self.write('lesson_records.json',{key(source):{'memo':'元のカルテ'},old:record})
+        self.write('class_state.json',{old:state})
+        self.write('lesson_fixed.json',{old:{'fixed':True}})
+        self.write('room_overrides.json',{old:{'room':'別室'}})
+        self.write('student_attachments.json',[{'key':old,'id':'fixture-file'}])
+        before=self.snapshot()
+        code,j=self.post('lesson_copy_api.php',p)
+        self.assertEqual(code,409,j);self.assertTrue(j['copyConflict'])
+        self.assertFalse(j['replacesLessons']);self.assertIn('時間割に授業はありません',j['error'])
+        self.assertNotIn('以前のカルテ',j['error']);self.assertEqual(before,self.snapshot())
+        code,result=self.post('lesson_copy_api.php',dict(p,resolveCopyConflict=j['copyToken']))
+        self.assertEqual(code,200,result);self.assertEqual(result['group']['slots'],'⑤⑥')
+        archive_key,archived=next(iter(self.read('lesson_move_archive.json').items()))
+        self.assertEqual(archived['records']['lesson_records.json'],record)
+        self.assertEqual(archived['records']['class_state.json'],state)
+        self.assertEqual(self.read('student_attachments.json')[0]['key'],archive_key)
+        self.assertNotIn(old,self.read('lesson_fixed.json'))
+        self.assertNotIn(old,self.read('room_overrides.json'))
+        common=self.read('lesson_records.json')[result['group']['key']]
+        self.assertIn('元のカルテ',common['memo'])
+        self.assertNotIn('以前のカルテ',common['memo'])
+        self.assertNotIn(old,common['sourceRecords'])
+        self.assertNotIn('attendance',self.read('class_state.json')[old])
+        after=self.snapshot()
+        code,j=self.post('lesson_copy_api.php',dict(p,resolveCopyConflict=j['copyToken']))
+        self.assertEqual(code,200,j);self.assertTrue(j['replayed']);self.assertEqual(after,self.snapshot())
+
+    def test_copy_conflict_confirmation_invalidated_if_records_change(self):
+        _,p=self.copy_setup(count=2)
+        old=key(row(6))
+        self.write('class_state.json',{old:{'publicNote':'古い'}})
+        _,first=self.post('lesson_copy_api.php',p)
+        self.write('class_state.json',{old:{'publicNote':'新しい'}})
+        before=self.snapshot()
+        code,j=self.post('lesson_copy_api.php',dict(p,resolveCopyConflict=first['copyToken']))
+        self.assertEqual(code,409,j);self.assertNotEqual(first['copyToken'],j['copyToken'])
+        self.assertEqual(before,self.snapshot())
+        code,j=self.post('lesson_copy_api.php',dict(p,resolveCopyConflict=j['copyToken']))
+        self.assertEqual(code,200,j);self.assertEqual(j['group']['slots'],'⑤⑥⑦')
+
+    def test_copy_distinguishes_real_duplicate_and_protects_linked_rows(self):
+        old=row(5);old['_追加ID']='other';old['教室']='PC'
+        _,p=self.copy_setup(extra=[old],link=False)
+        before=self.snapshot()
+        code,first=self.post('lesson_copy_api.php',p)
+        self.assertEqual(code,409,first);self.assertTrue(first['replacesLessons'])
+        self.assertEqual(before,self.snapshot())
+        group=dict(id='existing',key='GROUP:existing',active=True,sources=['ADD:other'])
+        self.write('lesson_groups.json',{'existing':group})
+        before=self.snapshot()
+        code,j=self.post('lesson_copy_api.php',dict(p,resolveCopyConflict=first['copyToken']))
+        self.assertEqual(code,409,j);self.assertNotIn('copyToken',j);self.assertEqual(before,self.snapshot())
+        self.write('lesson_groups.json',{})
+        code,j=self.post('lesson_copy_api.php',dict(p,resolveCopyConflict=first['copyToken']))
+        self.assertEqual(code,200,j);self.assertTrue(self.read('edited_lessons.json')['ADD:other']['_deleted'])
+
+    def test_copy_reuses_old_date_without_stealing_moved_lesson_records(self):
+        source,p=self.copy_setup()
+        old=key(row(5));moved=key(row(8));earlier=key(row(7))
+        self.write('lesson_key_aliases.json',{earlier:old,old:moved})
+        self.write('lesson_records.json',{moved:{'memo':'移動した授業のカルテ'}})
+        self.write('student_attachments.json',[{'key':old,'id':'moved-file'}])
+        code,j=self.post('lesson_copy_api.php',p)
+        self.assertEqual(code,409,j);self.assertFalse(j['replacesLessons'])
+        code,j=self.post('lesson_copy_api.php',dict(p,resolveCopyConflict=j['copyToken']))
+        self.assertEqual(code,200,j)
+        self.assertEqual(self.read('lesson_key_aliases.json'),{earlier:moved})
+        records=self.read('lesson_records.json')
+        self.assertEqual(records[moved]['memo'],'移動した授業のカルテ')
+        self.assertNotIn('移動した授業のカルテ',records[j['group']['key']]['memo'])
+        self.assertEqual(self.read('student_attachments.json')[0]['key'],moved)
+
+    def test_copy_cannot_be_forced_by_teacher_or_without_csrf(self):
+        _,p=self.copy_setup()
+        old=key(row(5))
+        self.write('class_state.json',{old:{'publicNote':'以前の連絡'}})
+        _,issue=self.post('lesson_copy_api.php',p)
+        p['resolveCopyConflict']=issue['copyToken']
+        before=self.snapshot()
+        for client,csrf in [(self.teacher,self.teacher_csrf),(self.admin,None)]:
+            code,j=self.request('lesson_copy_api.php',p,client,csrf)
+            self.assertEqual(code,403,j)
+        self.assertEqual(before,self.snapshot())
 
     def test_create_three_linked_periods_atomically(self):
         code,j=self.create();self.assertEqual(code,200,j)
