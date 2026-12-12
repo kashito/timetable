@@ -71,3 +71,12 @@
 .lesson-detail-message-input>label{display:block;font-weight:700}
 .lesson-detail-mobile .group-main-column>:is(.lesson-detail-card,.ws-panel){min-width:0}
 @media(max-width:600px){.lesson-detail-shortcuts{padding:6px;gap:6px}.lesson-detail-shortcuts>a.ws-button{flex:1 1 135px;padding:6px 8px;min-width:0}}
+
+/* Keep the schedule edit action in the same top shortcut row as solo details. */
+.lesson-detail-shortcuts>button.lesson-detail-edit:not([hidden]){display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;margin:0;border:1px solid #9bbacf;border-radius:8px;font:700 14px/1.35 system-ui,sans-serif;color:#174765;background:#fff;text-align:center}
+.lesson-detail-shortcuts>button.lesson-detail-edit[hidden]{display:none!important}
+@media(max-width:600px){.lesson-detail-shortcuts>button.lesson-detail-edit:not([hidden]){flex:1 1 135px;min-width:0;padding:6px 8px}}
+
+.lesson-detail-add-periods{margin:0 0 12px}.lesson-detail-add-periods[hidden]{display:none!important}
+.lesson-detail-add-periods>summary.ws-button{display:inline-flex!important;align-items:center;min-height:44px;cursor:pointer}
+.lesson-detail-add-periods .group-link-buttons{padding:8px 0;display:flex;flex-wrap:wrap;gap:8px}

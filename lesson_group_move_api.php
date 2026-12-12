@@ -11,7 +11,16 @@ if(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date)||!checkdate((int)substr($date,5,2
 $dir=__DIR__.'/data';$groups=lessonGroups();$g=groupForSource($source);if(!$g)staffFail('連結が変更・解除されました。再読み込みしてください。',409);
 $hasPayrollCategory=array_key_exists('payrollCategory',$in);$payrollCategory=$hasPayrollCategory?$in['payrollCategory']:null;
 if($hasPayrollCategory&&(!is_string($payrollCategory)||!in_array($payrollCategory,['','演習','小学生','中学生','高校生','その他'],true)))staffFail('給与区分を選び直してください。',400);
-$requestId=$in['requestId']??'';$hashFields=[$actor['id'],$source,$date,$slot,$room,$in['version']??''];if(array_key_exists('teacher',$in))$hashFields[]=['teacher'=>$in['teacher']];if($hasPayrollCategory)$hashFields[]=['payrollCategory'=>$payrollCategory];$requestHash=hash('sha256',json_encode($hashFields,JSON_UNESCAPED_UNICODE));
+$metadataFields=['className'=>'クラス','lessonType'=>'種別','subject'=>'科目'];$metadata=[];$boundaryTimes=[];
+foreach($metadataFields as $field=>$label)if(array_key_exists($field,$in)){
+ $value=$in[$field];if(!is_string($value)||strlen($value)>300||preg_match('/[\x00-\x1f\x7f|]/u',$value)||($field!=='subject'&&trim($value)===''))staffFail($label.'を確認してください。',400);
+ $metadata[$label]=trim($value);
+}
+foreach(['startTime','endTime'] as $field)if(array_key_exists($field,$in)){
+ $value=$in[$field];if(!is_string($value)||!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$value))staffFail('開始・終了時刻を確認してください。',400);
+ $boundaryTimes[$field]=$value;
+}
+$requestId=$in['requestId']??'';$hashFields=[$actor['id'],$source,$date,$slot,$room,$in['version']??''];if(array_key_exists('teacher',$in))$hashFields[]=['teacher'=>$in['teacher']];if($hasPayrollCategory)$hashFields[]=['payrollCategory'=>$payrollCategory];if($metadata)$hashFields[]=$metadata;if($boundaryTimes)$hashFields[]=$boundaryTimes;$requestHash=hash('sha256',json_encode($hashFields,JSON_UNESCAPED_UNICODE));
 if($method==='POST'){
  if(!is_string($requestId)||!preg_match('/^[a-zA-Z0-9-]{16,80}$/D',$requestId))staffFail('移動操作をやり直してください。',400);
  if(($g['lastMove']['requestId']??'')===$requestId){if(!hash_equals($g['lastMove']['hash'],$requestHash))staffFail('保存済みの操作です。再読み込みしてください。',409);echo json_encode(['ok'=>true,'group'=>groupSummary($g),'replayed'=>true],JSON_UNESCAPED_UNICODE);exit;}
@@ -26,20 +35,30 @@ foreach(readJsonStrict($dir.'/staff_accounts.php') as $a)if(!empty($a['active'])
 if($teacher!==''&&!isset($teachers[$teacher]))staffFail('登録済みの担当講師を選択してください。',400);
 $fromIndex=array_search($anchor['時間番号'],$slots,true);if($fromIndex===false)staffFail('移動元の時間番号を確認してください。',409);$delta=array_search($slot,$slots,true)-$fromIndex;
 $minute=function($v){if(!preg_match('/^(\d{2}):(\d{2})$/D',$v,$m)||(int)$m[1]>23||(int)$m[2]>59)staffFail('授業の開始・終了時刻を確認してください。',409);return (int)$m[1]*60+(int)$m[2];};
-$moved=[];$nextKeys=[];foreach($members as $r){
+$moved=[];$nextKeys=[];$previousEnd=null;foreach($members as $index=>$r){
  $i=array_search($r['時間番号'],$slots,true);if($i===false||!empty($r['日区分'])||!lgCompatible($members[0],$r))staffFail('連結した授業の内容が変わりました。再読み込みしてください。',409);
  $next=$i+$delta;if($next<0||$next>=count($slots))staffFail('連結した全コマが収まる時間を選んでください。①～⑪の範囲外には移動できません。',400);
  $offset=$minute($starts[$next])-$minute($starts[$i]);$start=$minute(trim($r['開始']??'')?:$starts[$i])+$offset;$end=$minute(trim($r['終了']??'')?:$ends[$i])+$offset;
+ if($index===0&&isset($boundaryTimes['startTime']))$start=$minute($boundaryTimes['startTime']);
+ if($index===count($members)-1&&isset($boundaryTimes['endTime']))$end=$minute($boundaryTimes['endTime']);
  if($start<0||$end>=1440||$end<=$start)staffFail('移動後の授業時刻が同じ日に収まりません。',400);
  $r=array_replace($r,['日付'=>$date,'時間番号'=>$slots[$next],'担当講師'=>$teacher,'教室'=>$room,'開始'=>sprintf('%02d:%02d',intdiv($start,60),$start%60),'終了'=>sprintf('%02d:%02d',intdiv($end,60),$end%60)]);
+ if(($delta!==0||$boundaryTimes)&&$previousEnd!==null&&$previousEnd>$start)staffFail('連結内のコマの時刻が重なっています。開始・終了を確認してください。',400);
+ $previousEnd=$end;
  if($hasPayrollCategory)$r['給与区分']=$payrollCategory;
+ $r=array_replace($r,$metadata);
  $moved[]=$r;$nextKeys[]=policyKey($r);
 }
 $version=hash('sha256',json_encode([$g,$members],JSON_UNESCAPED_UNICODE));
-if($method==='GET'){echo json_encode(['ok'=>true,'version'=>$version,'group'=>groupSummary($g,$members),'rows'=>$moved,'teachers'=>array_keys($teachers)],JSON_UNESCAPED_UNICODE);exit;}
+if($method==='GET'){
+ $options=[];foreach($metadataFields as $field=>$label)$options[$field]=array_values(array_unique(array_filter(array_column($all,$label),fn($value)=>is_string($value)&&trim($value)!=='')));
+ echo json_encode(['ok'=>true,'version'=>$version,'group'=>groupSummary($g,$members),'rows'=>$moved,'teachers'=>array_keys($teachers),'options'=>$options],JSON_UNESCAPED_UNICODE);exit;
+}
 if(!is_string($in['version']??null)||!hash_equals($version,$in['version']))staffFail('連結した予定が変更されました。画面を開き直して確認してください。',409);
 // Category-only edits keep all schedule fields and teaching records byte-for-byte.
 $scheduleChanged=$delta!==0||$date!==str_replace('/','-',$anchor['日付']??'')||$teacher!==trim((string)($anchor['担当講師']??''))||$room!==(string)($anchor['教室']??'');
+ foreach($metadata as $label=>$value)if($value!==trim((string)($anchor[$label]??'')))$scheduleChanged=true;
+ if($boundaryTimes)$scheduleChanged=true;
 if(!$scheduleChanged){
  if(!$hasPayrollCategory){echo json_encode(['ok'=>true,'group'=>groupSummary($g,$members),'unchanged'=>true],JSON_UNESCAPED_UNICODE);exit;}
  foreach($keys as $key)guardFixedLesson($key,$in);
@@ -51,7 +70,7 @@ if(!$scheduleChanged){
 $names=['lesson_records.json','class_state.json','room_overrides.json','lesson_fixed.json'];$maps=[];foreach($names as $n)$maps[$n]=readJsonStrict($dir.'/'.$n);
 $aliases=readJsonStrict($dir.'/lesson_key_aliases.json');$files=readJsonStrict($dir.'/student_attachments.json');$resolve=function($key)use(&$aliases){$seen=[];while(isset($aliases[$key])&&!isset($seen[$key])){$seen[$key]=true;$key=$aliases[$key];}return $key;};
 $mapping=array_combine($keys,$nextKeys);$ownSources=array_flip($g['sources']);
-[$replacement,$replacementKeys]=placementBlockers($moved,$all,$g['sources'],$in,'group-move',true,$delta!==0||$date!==placementLocation($anchor)[0]||$room!==placementLocation($anchor)[1]);
+[$replacement,$replacementKeys]=placementBlockers($moved,$all,$g['sources'],$in,'group-move',true,$delta!==0||$date!==placementLocation($anchor)[0]||$room!==placementLocation($anchor)[1]||!empty($boundaryTimes));
 $foreign=array_filter($all,fn($r)=>!isset($ownSources[$r['_sourceKey']])&&!isset($replacement[$r['_sourceKey']])&&empty($r['日区分']));
 $archiveKeys=[];$historical=[];
 foreach($nextKeys as $next){
@@ -75,8 +94,8 @@ if(empty($in['overrideNg']))foreach(readJsonStrict($dir.'/teacher_ng.json') as $
 $changes=[];if($archived)$changes[$dir.'/lesson_move_archive.json']=$log;
 $edits=placementMarkRemoved(readJsonStrict($dir.'/edited_lessons.json'),$replacement);foreach($moved as $r)$edits[$r['_sourceKey']]=$r;$changes[$dir.'/edited_lessons.json']=$edits;
 // Build all destinations from the original maps before replacing any overlapping member key.
-foreach($maps as $name=>$before){$after=$before;foreach($keys as $key)unset($after[$key]);foreach($members as $i=>$old){$key=$keys[$i];$next=$nextKeys[$i];if(!isset($before[$key]))continue;$value=$before[$key];$r=$moved[$i];if($name==='room_overrides.json')$value['room']=$room;if($name==='lesson_records.json')$value=array_replace($value,['eventKey'=>$next,'date'=>$date,'slot'=>$r['時間番号'],'className'=>$r['クラス'],'teacher'=>$r['担当講師'],'room'=>$room]);$after[$next]=$value;}$changes[$dir.'/'.$name]=$after;}
-$common=$changes[$dir.'/lesson_records.json'][$g['key']]??null;if($common)$changes[$dir.'/lesson_records.json'][$g['key']]=array_replace($common,['date'=>$date,'slot'=>implode('',array_column($moved,'時間番号')),'room'=>$room,'teacher'=>$teacher]);
+foreach($maps as $name=>$before){$after=$before;foreach($keys as $key)unset($after[$key]);foreach($members as $i=>$old){$key=$keys[$i];$next=$nextKeys[$i];if(!isset($before[$key]))continue;$value=$before[$key];$r=$moved[$i];if($name==='room_overrides.json')$value['room']=$room;if($name==='lesson_records.json')$value=array_replace($value,['eventKey'=>$next,'date'=>$date,'slot'=>$r['時間番号'],'className'=>$r['クラス'],'teacher'=>$r['担当講師'],'room'=>$room,'subject'=>$r['科目']??'']);$after[$next]=$value;}$changes[$dir.'/'.$name]=$after;}
+$common=$changes[$dir.'/lesson_records.json'][$g['key']]??null;if($common)$changes[$dir.'/lesson_records.json'][$g['key']]=array_replace($common,['date'=>$date,'slot'=>implode('',array_column($moved,'時間番号')),'room'=>$room,'teacher'=>$teacher,'className'=>$moved[0]['クラス'],'subject'=>$moved[0]['科目']??'']);
 foreach($files as &$f){$old=$resolve($f['key']??'');if(isset($mapping[$old]))$f['key']=$mapping[$old];}unset($f);$changes[$dir.'/student_attachments.json']=$files;
 foreach($aliases as $a=>$v){$old=$resolve($a);if(isset($mapping[$old]))$aliases[$a]=$mapping[$old];}foreach($mapping as $old=>$next)if($old!==$next)$aliases[$old]=$next;foreach($nextKeys as $next)unset($aliases[$next]);$changes[$dir.'/lesson_key_aliases.json']=$aliases;
 $g['moveHistory'][]=['at'=>date('c'),'by'=>$actor['name'],'from'=>$members,'to'=>$moved];$g['lastMove']=['requestId'=>$requestId,'hash'=>$requestHash];$groups[$g['id']]=$g;$changes[$dir.'/lesson_groups.json']=$groups;

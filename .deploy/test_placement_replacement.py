@@ -96,6 +96,39 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(code,200,j);self.assertEqual(j['end'],'19:30')
         edits=self.read('edited_lessons.json');self.assertEqual(set(edits),{'ADD:origin','ADD:blocker'})
 
+    def test_edit_linked_class_subject_kind_and_boundary_times_keeps_records(self):
+        group,rows=self.prepare_group(False)
+        old_key=f.key(rows[0])
+        records=self.read('lesson_records.json')
+        records[old_key]={'memo':'個別カルテ','className':'以前'}
+        self.write('lesson_records.json',records)
+        self.write('class_state.json',{old_key:{'attendance':{'検証':'出席'}}})
+        self.write('student_attachments.json',[{'key':old_key,'id':'fixture-file'}])
+        query=dict(sourceKey=rows[0]['_sourceKey'],date=rows[0]['日付'],slot='⑤',room=rows[0]['教室'])
+        code,plan=self.request('lesson_group_move_api.php?'+urllib.parse.urlencode(query))
+        self.assertEqual(code,200,plan);self.assertIn('className',plan['options'])
+        p=dict(query,version=plan['version'],requestId=secrets.token_hex(16),className='変更クラス',
+               lessonType='補習',subject='数学',startTime='16:55',endTime='18:25')
+        before=self.snapshot()
+        for update in [dict(startTime='17:45'),dict(endTime='18:99'),dict(className='A|B'),dict(lessonType='')]:
+            code,j=self.post('lesson_group_move_api.php',{**p,**update})
+            self.assertEqual(code,400,j);self.assertEqual(before,self.snapshot())
+        code,j=self.post('lesson_group_move_api.php',p)
+        self.assertEqual(code,200,j);self.assertEqual(j['group']['id'],group['id'])
+        self.assertEqual(j['group']['className'],'変更クラス');self.assertEqual(j['group']['slots'],'⑤⑥')
+        changes=self.read('edited_lessons.json');new_key=f.key(changes[rows[0]['_sourceKey']])
+        self.assertEqual([changes[r['_sourceKey']]['科目'] for r in rows],['数学','数学'])
+        self.assertEqual(changes[rows[0]['_sourceKey']]['開始'],'16:55')
+        self.assertEqual(changes[rows[1]['_sourceKey']]['終了'],'18:25')
+        updated_records=self.read('lesson_records.json')
+        self.assertEqual(updated_records[group['key']]['memo'],'共通カルテ')
+        self.assertEqual(updated_records[group['key']]['subject'],'数学')
+        self.assertEqual(updated_records[new_key]['memo'],'個別カルテ')
+        self.assertEqual(self.read('class_state.json')[new_key]['attendance'],{'検証':'出席'})
+        self.assertEqual(self.read('student_attachments.json')[0]['key'],new_key)
+        before=self.snapshot();code,replay=self.post('lesson_group_move_api.php',p)
+        self.assertEqual(code,200,replay);self.assertTrue(replay['replayed']);self.assertEqual(before,self.snapshot())
+
     def test_group_move_ignores_old_slot_label_when_times_only_touch(self):
         group,rows=self.prepare_group(False)
         blocker={**f.row(5),'_追加ID':'late','クラス':'別時間','日付':'2026-10-01','開始':'18:20','終了':'18:30'}

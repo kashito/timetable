@@ -491,3 +491,4 @@ main{padding:12px}.panel{background:#fff;border:1px solid #dce3ee;border-radius:
 /* Keep recovery instructions readable above the fixed action buttons. */
 #modal #formMsg{max-height:20dvh!important;overflow-wrap:anywhere}
 #modal #generatorVerifySave{flex:none;min-height:40px;margin:4px 14px 8px}
+.generator-linked-time{display:inline-block;white-space:nowrap;margin-inline-start:4px;font-weight:700;font-variant-numeric:tabular-nums;color:#334155}

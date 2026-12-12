@@ -13,7 +13,13 @@ function placementFold(title){
 }
 function generatorShortcuts(key){
  const modal=document.getElementById('modal'),record=document.querySelector('#generatorDetailLinks a[href^="lesson_records.html"]');
- if(modal)shortcuts(modal,$(modal,'.modal-head'),record,key);
+ if(!modal)return;
+ shortcuts(modal,$(modal,'.modal-head'),record,key);
+ const nav=linksState.get(modal),form=document.getElementById('fDate');
+ if(nav&&form&&window.StaffAuth?.user?.role==='admin'){
+  const edit=document.createElement('button');edit.type='button';edit.className='ws-button lesson-detail-edit';edit.textContent='授業を変更';
+  edit.onclick=()=>{const fold=form.closest('details');if(fold)fold.open=true;form.scrollIntoView({block:'nearest'});form.focus({preventScroll:true});};nav.append(edit);
+ }
 }
 function heading(section,title,step){
  let h=$(section,':scope > h3, :scope > h2, :scope > .group-section-title, :scope > .record-headline');
@@ -90,11 +96,23 @@ function group(){
  const content=document.getElementById('groupContent'),links=record.querySelector('.group-record-links'),karte=document.getElementById('groupRecords'),score=document.getElementById('groupTests');
  if(content&&links&&karte&&score){
   links.classList.add('lesson-detail-shortcuts');links.setAttribute('role','navigation');links.setAttribute('aria-label','この授業のショートカット');
-  karte.textContent='この授業のカルテを見る';score.textContent='テストの成績を記入';links.prepend(karte);content.prepend(links);
+  karte.textContent='この授業のカルテを見る';score.textContent='テストの成績を記入';links.prepend(karte);const edit=document.getElementById('groupEditSchedule');if(edit){edit.classList.add('lesson-detail-edit');links.append(edit);}content.prepend(links);
+ }
+ const extend=document.getElementById('groupExtend'),lengthen=document.getElementById('groupLengthen');
+ if(links&&extend&&lengthen){
+  const add=document.createElement('details');add.id='groupAddPeriods';add.className='lesson-detail-add-periods';add.dataset.admin='';add.hidden=true;
+  const title=document.createElement('summary');title.className='ws-button';title.textContent='コマを追加';
+  const buttons=document.createElement('div');buttons.className='group-link-buttons';
+  extend.textContent='配置済みのコマを追加・連結';lengthen.textContent='次のコマを新しく作って延長';
+  buttons.append(extend,lengthen);add.append(title,buttons);links.after(add);
+  buttons.addEventListener('click',e=>{if(e.target.closest('button'))add.open=false;});
  }
  const reference=content?.querySelector('.group-reference-column'),overview=content?.querySelector('.group-overview');
  const actions=overview?.querySelector('.group-top-actions'),linksControls=overview?.querySelector('.group-link-controls');
- if(reference&&(actions||linksControls)){const fold=placementFold('連結した予定の編集');fold.dataset.admin='';if(actions)fold.append(actions);if(linksControls)fold.append(linksControls);reference.append(fold);}
+ const prep=document.getElementById('groupScheduleTools');
+ if(prep&&(actions||linksControls)){
+  prep.open=true;if(actions)prep.append(actions);if(linksControls)prep.append(linksControls);
+ }
 }
 function generator(mode){
  const modal=document.getElementById('modal'),ops=document.getElementById('generatorOps');if(!modal||!ops)return;

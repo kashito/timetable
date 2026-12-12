@@ -396,9 +396,12 @@ function filteredRows(){
 }
 function lessonHTML(r){
   const cls=r._roomClass||roomClass(roomKey(r['教室']));
-  return `<div role="button" tabindex="0" draggable="true" class="lesson ${cls} ${r._linked?'generator-linked-card':''}" ${window.LinkedSchedule?.attributes(r)||''} data-key="${esc(generatorEventKey(r))}" data-class="${esc(r['クラス']||'')}" data-source-key="${esc(r['_sourceKey'])}" data-date="${esc(String(r['日付']||'').replaceAll('/','-'))}" data-slot="${esc(r['時間番号']||'')}" data-start="${esc(r['開始']||'')}" data-end="${esc(r._linked?r._linked.members.at(-1).end:(r['終了']||''))}">
+  const start=r._linked?.members[0]?.start||r['開始']||'';
+  const end=r._linked?.members.at(-1)?.end||r['終了']||'';
+  const range=start&&end?`${start}〜${end}`:'';
+  return `<div role="button" tabindex="0" draggable="true" class="lesson ${cls} ${r._linked?'generator-linked-card':''}" ${window.LinkedSchedule?.attributes(r)||''} data-key="${esc(generatorEventKey(r))}" data-class="${esc(r['クラス']||'')}" data-source-key="${esc(r['_sourceKey'])}" data-date="${esc(String(r['日付']||'').replaceAll('/','-'))}" data-slot="${esc(r['時間番号']||'')}" data-start="${esc(start)}" data-end="${esc(end)}">
     <strong>${r._linked?esc(r._linked.slots.join(''))+' ':''}${esc(r['クラス'])}</strong>
-    <div>${esc(r['種別'])}　${esc(r['科目'])}</div>
+    <div>${esc(r['種別'])}　${esc(r['科目'])}${r._linked&&range?`<span class="generator-linked-time" title="連結した授業の実際の時刻">${esc(range)}</span>`:''}</div>
     <div class="lesson-meta" title="担当 ${esc(r['担当講師']||'未設定')}">担当 ${esc(r['担当講師']||'未設定')}</div>
   </div>`;
 }

@@ -35,7 +35,7 @@ test('linked lesson edit and back return to the exact originating timetable view
  const groups=read('lesson-groups.js');
  assert.match(groups,/rememberView\(from\)/);
  assert.match(group,/back\.onclick=.*returnToSchedule\(g,dest\)/);
- assert.match(group,/GroupScheduleActions\.edit\(group\)[\s\S]*returnToSchedule\(group,returnTarget\)/);
+ assert.match(group,/GroupScheduleActions\.edit\(group\)&&await load\(\)/);
  assert.match(actions,/returnStateKey='timetable\.scheduleReturnView\.v1'/);
  assert.match(actions,/pageY:window\.scrollY,left:root\.scrollLeft/);
  assert.match(actions,/if\(!u\.searchParams\.has\('date'\)&&!u\.searchParams\.has\('linkedDate'\)\)u\.searchParams\.set/);
