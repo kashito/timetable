@@ -18,6 +18,7 @@ function paint(data){
   if(!label){label=document.createElement('span');label.className='teacher-ng-badge';card.prepend(label);}
   const text='勤務NG '+match.join('');
   if(label.textContent!==text)label.textContent=text;
+  label.title=text;
  }
 }
 function enqueue(){

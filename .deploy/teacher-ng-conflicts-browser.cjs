@@ -20,6 +20,11 @@ const {boundary}=require('./homework-detail-browser.cjs');
    assert.equal(rendering.color,'rgb(118, 32, 24)');assert.equal(rendering.bg,'rgb(255, 235, 233)');assert.equal(rendering.marked,true);
    assert.deepEqual(JSON.parse(rendering.linked),['①','②']);
    assert.equal(await page.locator('.teacher-ng-badge').count(),1);
+   if(file==='teacher2026summer.html')assert.equal(await badge.evaluate(el=>{
+    const card=el.parentElement,title=card.querySelector('.event-title').getBoundingClientRect(),teacher=card.querySelector('.event-teacher').getBoundingClientRect(),mark=el.getBoundingClientRect(),end=card.getBoundingClientRect().bottom;
+    return title.bottom<=teacher.top&&title.bottom<=mark.top&&teacher.right<=mark.left&&Math.max(teacher.bottom,mark.bottom)<=end;
+   }),true,'Compact card retains class and teacher without covering the badge');
+
    const refresh=()=>page.evaluate(()=>document.dispatchEvent(new Event('teacher-open-slots-saved')));
    conflict=false;await refresh();await badge.waitFor({state:'detached'});
    assert.equal(await page.locator('.teacher-ng-conflict').count(),0);
