@@ -3,13 +3,23 @@ const times={'①':'13:30–14:10','②':'14:20–15:00','③':'15:10–15:50','
 let days={},loading=false,reloadPending=false,error='',queued=false,layoutChanged=false,request=0,scope='self';const open=new Set(),people=new Map();
 function dates(){return [...new Set([...host.querySelectorAll('[data-info-date]')].map(el=>el.dataset.infoDate))];}
 // The API already excludes unsubmitted and assigned periods for the viewer.
-function countsBySlot(rows){
- const teachersBySlot=new Map(Object.keys(times).map(slot=>[slot,new Set()]));
- for(const row of rows)for(const slot of row.slots)teachersBySlot.get(slot)?.add(row.teacher);
- return Array.from(teachersBySlot).filter(([,teachers])=>teachers.size).map(([slot,teachers])=>[slot,teachers.size]);
-}
 function availableSummary(rows){
- const items=countsBySlot(rows).map(([slot,count])=>'<span class="teacher-open-count" aria-label="'+esc(slot)+' '+count+'名">'+esc(slot)+count+'</span>');
+ const order=Object.keys(times), slotsByTeacher=new Map(), counts=new Map();
+ for(const row of rows){
+  if(!slotsByTeacher.has(row.teacher))slotsByTeacher.set(row.teacher,new Set());
+  for(const slot of row.slots)if(Object.hasOwn(times,slot))slotsByTeacher.get(row.teacher).add(slot);
+ }
+ for(const set of slotsByTeacher.values()){
+  const slots=order.filter(slot=>set.has(slot)).join('');
+  if(slots)counts.set(slots,(counts.get(slots)||0)+1);
+ }
+ const groups=[...counts].sort(([a],[b])=>{
+  for(let i=0;i<Math.min(a.length,b.length);i++){
+   const diff=order.indexOf(a[i])-order.indexOf(b[i]);if(diff)return diff;
+  }
+  return b.length-a.length;
+ });
+ const items=groups.map(([slots,count])=>'<span class="teacher-open-count" aria-label="'+count+'名：'+esc([...slots].join(' '))+'">'+count+esc(slots)+'</span>');
  return '勤務OK・未割当 '+(items.length?items.join(' '):'なし');
 }
 function render(){if(!StaffAuth.user)return;for(const parent of host.querySelectorAll('[data-info-date]')){const date=parent.dataset.infoDate;let box=parent.querySelector('.teacher-open-shifts');if(!box){box=document.createElement('details');box.className='teacher-open-shifts';box.dataset.openShiftDate=date;box.addEventListener('toggle',event=>{if(event.target===box){box.open?open.add(date):open.delete(date);}else if(event.target.matches('.teacher-open-person'))people.set(date+'|'+event.target.dataset.teacher,event.target.open);},true);parent.append(box);parent.classList.add('has-open-shifts');}const rows=days[date]||[],summary=error?'勤務OK・未割当：確認できません':!Object.hasOwn(days,date)?'勤務OK・未割当：確認中…':availableSummary(rows),html='<summary>'+summary+'</summary>'+(error?'<p role="status">勤務予定を再確認してください。<button type="button" data-open-shift-reload>再読み込み</button></p>':!Object.hasOwn(days,date)?'':'<small>'+(scope==='self'?'自分の勤務予定のみ。':'')+'勤務提出が確認できたコマのみ。未確認は含みません。</small>'+(rows.length?'<ul>'+rows.map(row=>'<li><details class="teacher-open-person" data-teacher="'+esc(row.teacher)+'" '+((people.get(date+'|'+row.teacher)??(rows.length===1||!matchMedia('(max-width:640px)').matches))?'open':'')+'><summary><strong>'+esc(row.teacher)+'先生</strong><span class="teacher-open-slot-keys">'+esc(row.slots.join(''))+'</span></summary><div>'+row.slots.map(slot=>'<span class="teacher-open-slot"><b>'+esc(slot)+'</b> '+esc(times[slot])+'</span>').join('')+'</div></details></li>').join('')+'</ul>':'<p>確認済みの空きコマはありません。</p>'));
