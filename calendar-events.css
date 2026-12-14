@@ -3,3 +3,10 @@
 .sticky-date-box .ce-day-events a{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 .notices-page [hidden]{display:none!important}.notices-page #noticesAdmin{margin-top:18px}.ce-targets{border:1px solid #cbdde9;border-radius:9px;padding:12px}.ce-targets>div{display:flex;flex-wrap:wrap;gap:8px;max-height:160px;overflow:auto;margin-top:10px}.ce-targets label{display:flex;gap:5px;align-items:center;padding:5px 8px;background:#eef4f8;border-radius:6px}.ce-targets input{width:auto}.ce-school-list{grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr))}.ce-manage-row>div{min-width:0}.ce-day-events.ce-student-events{display:grid;gap:6px;padding:8px 10px;background:#f7fafc}.ce-student-events a{display:block;font-size:12px!important;padding:7px 9px}.ce-student-events a.ce-countdown{border-left:3px solid #789abd}.ce-student-events strong{float:right;margin-left:8px}
+
+#studentGlobalCountdowns:not([hidden]){display:grid;gap:5px;margin:8px 0 12px}
+#studentGlobalCountdowns a{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border:1px solid #d0dce9;border-left:4px solid #366a94;border-radius:9px;background:#f3f8fc;color:#194566;text-decoration:none;line-height:1.4;font-weight:700}
+#studentGlobalCountdowns a:focus-visible{outline:2px solid #245790;outline-offset:2px}
+#studentGlobalCountdowns a>span{min-width:0;overflow-wrap:anywhere}
+#studentGlobalCountdowns a small{display:block;color:#435f74;font-size:.74rem;font-weight:400}
+#studentGlobalCountdowns a strong{flex:none;white-space:nowrap;font-size:.9rem;font-variant-numeric:tabular-nums}

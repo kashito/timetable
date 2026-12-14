@@ -58,6 +58,25 @@ class EventsGroupTests(unittest.TestCase):
         self.assertEqual(event['category'],'event')
         self.assertEqual([e['id'] for e in self.public('検証生徒A')],[event['id']])
 
+    def test_global_countdown_publish_edit_and_hide(self):
+        payload=self.event()
+        payload.update(kind='notice',category='event',title='検証用 高校入試',
+                       startDate='2099-02-10',endDate='2099-02-10',body='',targetClasses=[])
+        before=self.snapshot()
+        self.assertEqual(self.request('calendar_events_api.php',payload,client=self.client())[0],401)
+        self.assertEqual(self.request('calendar_events_api.php',payload,client=self.teacher,csrf=self.teacher_csrf)[0],403)
+        self.assertEqual(before,self.snapshot())
+        code,j=self.post('calendar_events_api.php',payload);self.assertEqual(code,200,j)
+        item=j['event']
+        self.assertEqual((item['schoolId'],item['targetClasses'],item['startDate'],item['endDate']),('',[],'2099-02-10','2099-02-10'))
+        for name in ['検証生徒A','検証生徒B','']:
+            self.assertEqual([e['id'] for e in self.public(name)],[item['id']])
+        self.assertTrue(self.post('calendar_events_api.php',payload)[1]['duplicate'])
+        payload.update(id=item['id'],version=item['version'],published=False)
+        self.assertEqual(self.post('calendar_events_api.php',payload)[0],200)
+        self.assertEqual(self.public('検証生徒B'),[])
+        self.assertEqual(set(k for k,v in self.snapshot().items() if before.get(k)!=v),{'calendar_events.php'})
+
     def test_private_start_update_preserves_confirmed_date(self):
         code,j=self.post('schedule_confirmed_api.php',{'privateFrom':'2026-10-15'})
         self.assertEqual(code,200,j)
