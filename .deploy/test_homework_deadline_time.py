@@ -36,7 +36,10 @@ class HomeworkDeadlineTimeTests(materials.HomeworkMaterialsTests):
         code,j=self.request('lesson_group_api.php',dict(action='save',id=gid,version=detail['version'],memo='Group memo',homework='',dueHomework='Timed preparation',homeworkTaskRefs=refs,attendance={}),self.teacher,self.teacher_csrf);self.assertEqual(code,200,j)
         self.rows[4]['担当講師']='Replacement teacher';self.write('added_lessons.json',self.rows+[extra])
         detail=self.request('lesson_group_api.php?action=detail&id='+gid)[1];self.assertEqual(detail['record']['homeworkTaskRefs']['due'][0]['dueTime'],'18:30')
-        tasks=[r for r in self.context(4)['items'] if r['text']=='Timed preparation'];self.assertEqual(len(tasks),1);self.assertEqual(tasks[0]['dueAt'],'2026-10-23T18:30:00+09:00');self.assertEqual(self.task('Timed preparation')['dueAt'],tasks[0]['dueAt'])
+        self.assertNotIn('Timed preparation',[r['text'] for r in self.context(4)['items']])
+        due=dict(self.rows[4],日付='2026-10-23',_追加ID='deadline-day',_sourceKey='ADD:deadline-day')
+        self.rows.append(due);self.write('added_lessons.json',self.rows+[extra])
+        tasks=[r for r in self.context(5)['items'] if r['text']=='Timed preparation'];self.assertEqual(len(tasks),1);self.assertEqual(tasks[0]['dueAt'],'2026-10-23T18:30:00+09:00');self.assertEqual(self.task('Timed preparation')['dueAt'],tasks[0]['dueAt'])
 
 for name in vars(materials.HomeworkMaterialsTests):
     if name.startswith('test_'):setattr(HomeworkDeadlineTimeTests,name,None)

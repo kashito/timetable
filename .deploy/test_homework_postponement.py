@@ -75,6 +75,38 @@ class HomeworkPostponementTests(materials.HomeworkMaterialsTests):
         self.assertNotIn(shared.TEXT[0],records[fixture.key(self.rows[3])]['dueHomework'])
         self.assertIn(shared.TEXT[0],records[fixture.key(self.rows[3])]['homework'])
 
+    def test_future_timed_assignment_waits_until_lesson_on_or_after_deadline(self):
+        refs=self.source_record()['homeworkTaskRefs']['next']
+        refs[0].update(dueDate='2026-10-15',dueTime='21:00')
+        self.assertEqual(self.save_source('\n'.join(r['text'] for r in refs),refs)[0],200)
+        future=self.task()
+        self.assertEqual(future['dueAt'],'2026-10-15T21:00:00+09:00')
+        today=self.context(3)
+        self.assertNotIn(future['id'],[i['id'] for i in today['items']])
+        self.assertNotIn(future['text'],today['homework'])
+        self.assertIn(shared.TEXT[1],today['homework'])
+        on_due_day=[i for i in self.context(4)['items'] if i['id']==future['id']]
+        self.assertEqual(len(on_due_day),1)
+        self.assertEqual(on_due_day[0]['dueAt'],future['dueAt'])
+        self.assertEqual(self.move(future,'postpone')[0],200)
+        self.assertNotIn(future['text'],self.context(3)['homework'])
+        self.assertTrue(next(i for i in self.context(3)['items'] if i['id']==future['id'])['postponed'])
+
+    def test_linked_detail_does_not_include_direct_homework_due_later(self):
+        first=self.rows[3];gid='e'*24;key='GROUP:'+gid
+        extra=dict(first,時間番号='⑦',開始='19:20',終了='20:00',_追加ID='linked',_sourceKey='ADD:linked')
+        self.write('added_lessons.json',self.rows+[extra])
+        self.write('lesson_groups.json',{gid:dict(id=gid,key=key,sources=[first['_sourceKey'],extra['_sourceKey']],snapshot=[first,extra],active=True)})
+        text='連結で登録した期限先の課題'
+        records=self.read('lesson_records.json')
+        records[key]=dict(eventKey=key,date=first['日付'],dueHomework=text,homeworkTaskRefs={'due':[dict(id='hwx_'+'f'*32,text=text,dueDate='2026-10-12')]})
+        self.write('lesson_records.json',records)
+        code,detail=self.request('lesson_record_api.php?action=previous_homework&key='+urllib.parse.quote(key))
+        self.assertEqual(code,200,detail)
+        self.assertNotIn(text,detail['homework'])
+        self.assertNotIn(text,[i['text'] for i in detail['items']])
+        self.assertEqual([i['text'] for i in self.context(4)['items']].count(text),1)
+
     def test_postpone_fails_closed_when_host_rules_not_verified(self):
         (self.root/'data/homework_postponement_config.php').unlink()
         item=self.task()

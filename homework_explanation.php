@@ -165,7 +165,13 @@ function homeworkSharedCatalog($student){
 }
 function recordingSharedHomework($key){
  $context=recordingContext($key);$series=homeworkSharedSeriesId(homeworkRecordOwner($context['key'],[],homeworkSharedRows()));$items=[];$date='';$end='';
- foreach(homeworkSharedAssignments(true,true) as $item){if($item['seriesId']!==$series||$item['assignedDate']>$context['date']||($item['kind']==='next'&&$item['assignedDate']===$context['date']))continue;$items[]=$item;if($item['assignedDate']>$date)$date=$item['assignedDate'];}
+ foreach(homeworkSharedAssignments(true,true) as $item){
+  if($item['seriesId']!==$series||$item['assignedDate']>$context['date']||($item['kind']==='next'&&$item['assignedDate']===$context['date']))continue;
+  // Compare calendar dates in JST, not the current clock: same-day deadlines
+  // are due for this lesson, while postponed tasks stay available to restore.
+  if(!$item['postponed']&&$item['dueDate']!==''&&$item['dueDate']>$context['date'])continue;
+  $items[]=$item;if($item['assignedDate']>$date)$date=$item['assignedDate'];
+ }
  foreach(policyRows() as $r)if(homeworkSharedSeriesId($r)===$series&&recordingDate($r['日付'])===$date&&groupRowTime($r,'終了')>$end)$end=groupRowTime($r,'終了');
  return ['student'=>'','students'=>[],'completionScope'=>'explanation','canPostpone'=>homeworkPostponementReady(),'date'=>$date,'endTime'=>$end,'endedAt'=>$date!==''&&$end!==''?$date.'T'.$end.':00+09:00':null,'serverNow'=>date('c'),'items'=>$items,'homework'=>implode("\n",array_column(array_filter($items,fn($i)=>!$i['checked']&&!$i['postponed']),'text')),'dueDate'=>$context['date']];
 }
