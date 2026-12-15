@@ -1,7 +1,7 @@
 <?php require_once __DIR__.'/admin_page_guard.php'; requireAdminPage('schedule_generator.html'); ?>
 <!doctype html>
 <html lang="ja">
-<head><link rel="stylesheet" href="teacher-ng-conflicts.css?v=20261213-chip"><script defer src="teacher-ng-conflicts.js?v=20261213-chip"></script><script src="staff-auth.js?v=20261212-keep-overlap" data-staff="required"></script><script src="workspace-ui.js?v=20261106-withdrawal"></script><link rel="stylesheet" href="homework-editor.css?v=20261107-mobile-details"><script defer src="homework-editor.js?v=20261107-mobile-details"></script><script src="lesson-groups.js?v=20261212-delete-view"></script><script src="history-window.js?v=20261212-delete-view"></script>
+<head><link rel="stylesheet" href="teacher-ng-conflicts.css?v=20261213-chip"><script defer src="teacher-ng-conflicts.js?v=20261213-chip"></script><script src="staff-auth.js?v=20261215-homework-postpone" data-staff="required"></script><script src="workspace-ui.js?v=20261106-withdrawal"></script><link rel="stylesheet" href="homework-editor.css?v=20261107-mobile-details"><script defer src="homework-editor.js?v=20261107-mobile-details"></script><script src="lesson-groups.js?v=20261212-delete-view"></script><script src="history-window.js?v=20261212-delete-view"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>コマ生成・授業管理2026</title>

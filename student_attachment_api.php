@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__.'/staff_security.php';
+require_once __DIR__.'/homework_materials.php';
 staffSession(); if(($_SERVER['REQUEST_METHOD']??'GET')!=='GET') staffCsrf();
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 require_once __DIR__ . '/data_safety.php';
@@ -36,7 +37,7 @@ $rows=sa_read($metaFile);
 if($method==='GET' && $action==='download'){
   $id=trim((string)($_GET['id']??''));
   foreach($rows as $row){
-    if(($row['id']??'')!==$id) continue;
+    if(($row['id']??'')!==$id||!homeworkMaterialVisible($row['key']??'')) continue;
     $path=$uploadDir.DIRECTORY_SEPARATOR.($row['stored']??'');
     if(!is_file($path)){ http_response_code(404); exit('file not found'); }
     $name=sa_clean_name($row['name']??'download');
@@ -59,14 +60,14 @@ if($method==='GET' && $action==='download'){
 
 if($method==='GET' && $action==='all'){
   $map=[];
-  foreach($rows as $row){ $k=(string)($row['key']??''); if($k!=='') $map[$k][]=sa_public($row); }
+  foreach($rows as $row){ $k=(string)($row['key']??''); if($k!==''&&homeworkMaterialVisible($k)) $map[$k][]=sa_public($row); }
   sa_out(['ok'=>true,'attachments'=>$map]);
 }
 
 if($method==='GET'){
   $key=canonicalLessonKey(trim((string)($_GET['key']??'')));
   if($key==='') sa_out(['ok'=>false,'error'=>'key is required'],400);
-  $items=[]; foreach($rows as $row) if(($row['key']??'')===$key) $items[]=sa_public($row);
+  $items=[]; foreach($rows as $row) if(($row['key']??'')===$key&&homeworkMaterialVisible($key)) $items[]=sa_public($row);
   sa_out(['ok'=>true,'attachments'=>$items]);
 }
 

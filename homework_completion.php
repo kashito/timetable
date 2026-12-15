@@ -24,7 +24,7 @@ function homeworkSourceAliases($rows,$records,$text){
 }
 function homeworkCatalog($student){
  $dir=__DIR__.'/data';$master=readJsonStrict($dir.'/student_master.json',readJsonStrict($dir.'/schedule_data.json')['students']??[]);$directory=readJsonStrict($dir.'/directory_state.json');$known=false;foreach($master as $row)if(($row['生徒名']??'')===$student&&!empty($student)&&empty($directory['hiddenStudents'][$student]))$known=true;if(!$known)staffFail('生徒が見つかりません',404);
- $raw=readJsonStrict($dir.'/lesson_records.json');$records=groupRecordList(currentLessonEntries($raw),true);$states=readJsonStrict($dir.'/class_state.json');$completion=homeworkStudentStates();$series=[];
+ $raw=readJsonStrict($dir.'/lesson_records.json');require_once __DIR__.'/homework_explanation.php';$records=homeworkPublicRecordList(currentLessonEntries($raw));$states=readJsonStrict($dir.'/class_state.json');$completion=homeworkStudentStates();$series=[];
  foreach(homeworkEligibleRows($student,policyRows(),$master,$directory,$states) as $row){$date=recordingDate($row['日付']??'');$sid=groupSeriesId($row);$series[$sid][$date][]=$row;}
  $items=[];foreach($series as $sid=>$days){ksort($days);$dates=array_keys($days);foreach($dates as $index=>$date){$rows=$days[$date];usort($rows,fn($a,$b)=>strcmp(groupRowTime($a,'開始'),groupRowTime($b,'開始')));$nextDate=$dates[$index+1]??'';$nextRows=$nextDate!==''?$days[$nextDate]:[];usort($nextRows,fn($a,$b)=>strcmp(groupRowTime($a,'開始'),groupRowTime($b,'開始')));$class=$rows[0]['クラス'];
   foreach($rows as $row){$key=canonicalLessonKey(policyKey($row));$record=$records[$key]??[];$start=groupRowTime($row,'開始');

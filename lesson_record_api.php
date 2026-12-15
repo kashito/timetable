@@ -38,7 +38,7 @@ if($_SERVER['REQUEST_METHOD']==='GET'){
    echo json_encode(['ok'=>true,'records'=>(object)$records,'timings'=>(object)recordLessonTimings($records)],JSON_UNESCAPED_UNICODE);exit;
   }
   foreach($all as &$item)$item['_revision']=recordRevision($item);unset($item);
-  if(($_GET['action']??'')==='homework'){$all=groupRecordList($all,true);foreach($all as $k=>$r){$all[$k]=['homework'=>(string)($r['homework']??''),'dueHomework'=>(string)($r['dueHomework']??'')];} echo json_encode(['ok'=>true,'records'=>$all],JSON_UNESCAPED_UNICODE);exit;}
+  if(($_GET['action']??'')==='homework'){$all=homeworkPublicRecordList($raw);foreach($all as $k=>$r){$all[$k]=['homework'=>(string)($r['homework']??''),'dueHomework'=>(string)($r['dueHomework']??'')];} echo json_encode(['ok'=>true,'records'=>$all],JSON_UNESCAPED_UNICODE);exit;}
   $key=logicalRecordKey(trim((string)($_GET['key']??'')));if($key==='')$all=groupRecordList($all);
   if($key!==''){ echo json_encode(['ok'=>true,'record'=>homeworkDecorateRecord($key,$all[$key]??[])],JSON_UNESCAPED_UNICODE); }
   else { $all=homeworkDecorateRecords($all);$response=['ok'=>true,'records'=>$all];if(!empty($_GET['includeAttendance'])){require_once __DIR__.'/lesson_record_context.php';$response['attendance']=recordAttendanceContext($all);}if(!empty($_GET['includeTiming'])){require_once __DIR__.'/lesson_record_context.php';$response['timings']=recordLessonTimings($all);}echo json_encode($response,JSON_UNESCAPED_UNICODE); }

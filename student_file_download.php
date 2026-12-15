@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__.'/staff_security.php';
+require_once __DIR__.'/homework_materials.php';
 
 // Fallback download endpoint. Student UI normally links directly to the stored
 // file, but this keeps old links working and preserves the file extension.
@@ -14,7 +15,7 @@ $row = null;
 foreach ($rows as $r) {
   if (is_array($r) && (string)($r['id'] ?? '') === $id) { $row = $r; break; }
 }
-if (!$row) { http_response_code(404); exit; }
+if (!$row || !homeworkMaterialVisible($row['key'] ?? '')) { http_response_code(404); exit; }
 $stored = basename((string)($row['stored'] ?? ''));
 $path = $uploadDir . DIRECTORY_SEPARATOR . $stored;
 if ($stored === '' || !is_file($path) || !is_readable($path)) { http_response_code(404); exit('file not found'); }

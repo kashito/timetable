@@ -9,3 +9,18 @@
     Deny from all
   </IfModule>
 </FilesMatch>
+
+
+# Homework visibility is enforced by the PHP APIs. Never serve the raw lesson
+# records or their backups, nor bypass attachment checks via a stored file URL.
+<FilesMatch "^lesson_records(?:[._-].*)?$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+RewriteEngine On
+RewriteRule (^|/)student_uploads(?:/|$) - [F,L]

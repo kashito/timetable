@@ -9,11 +9,13 @@ function homeworkSharedRows(){
 }
 // A separate store: personal submissions and old browser completion are never
 // promoted to a teacher's shared explanation status.
+// Enable writes only after the host's direct HTTP protections were verified.
+function homeworkPostponementReady(){return (readJsonStrict(__DIR__.'/data/homework_postponement_config.php')['verifiedPrivateRoutes']??false)===true;}
 function homeworkExplanationStates(){return readJsonStrict(__DIR__.'/data/homework_explanation_checks.php');}
 function homeworkExplanationState($ids,$states=null){
- $states=$states??homeworkExplanationStates();$entries=[];$checked=false;
- foreach(array_unique($ids) as $id){$entry=$states[$id]??null;$entries[$id]=$entry;if($entry&&($entry['scope']??'')==='explanation'&&!empty($entry['checked']))$checked=true;}
- return ['checked'=>$checked,'revision'=>hash('sha256',json_encode($entries,JSON_UNESCAPED_UNICODE)),'completionScope'=>'explanation'];
+ $states=$states??homeworkExplanationStates();$entries=[];$checked=false;$postponed=false;
+ foreach(array_unique($ids) as $id){$entry=$states[$id]??null;$entries[$id]=$entry;if(($entry['scope']??'')==='explanation'){$checked=$checked||!empty($entry['checked']);$postponed=$postponed||!empty($entry['postponed']);}}
+ return ['checked'=>$checked,'postponed'=>$postponed,'revision'=>hash('sha256',json_encode($entries,JSON_UNESCAPED_UNICODE)),'completionScope'=>'explanation'];
 }
 function homeworkRecordOwner($key,$record,$rows=null){
  $target=canonicalLessonKey($key);$group=strpos($key,'GROUP:')===0?(lessonGroups()[substr($key,6)]??null):null;foreach($rows??policyRows() as $r)if(canonicalLessonKey(policyKey($r))===$target||($group&&in_array($r['_sourceKey'],$group['sources']??[],true)))return $r;
@@ -80,7 +82,7 @@ function homeworkApplyRefs($key,$record,$existing,$provided=null,$owner=null,$as
   $result[$kind]=array_values($refs);
  }unset($record['_homeworkRefSeedRevision']);$record['homeworkTaskRefs']=$result;return $record;
 }
-function homeworkSharedAssignments($withDetails=true){
+function homeworkSharedAssignments($withDetails=true,$includePostponed=false){
  $rows=homeworkSharedRows();$raw=currentLessonEntries(readJsonStrict(__DIR__.'/data/lesson_records.json'));$records=groupRecordList($raw);foreach(lessonGroups() as $g)if(!empty($g['active'])&&isset($records[$g['key']]))foreach(groupRows($g,$rows) as $member)$records[canonicalLessonKey(policyKey($member))]=$records[$g['key']];$days=[];$items=[];
  foreach($rows as $r)if(empty($r['日区分']))$days[homeworkSharedSeriesId($r)][recordingDate($r['日付'])][]=$r;
  foreach($days as $sid=>$dates){ksort($dates);$keys=array_keys($dates);foreach($dates as $date=>$members){
@@ -94,8 +96,46 @@ function homeworkSharedAssignments($withDetails=true){
   }
  }}
  foreach($items as $canonical=>$due)if($due['kind']==='due'){$matching=[];foreach($items as $nextKey=>$next)if($next['kind']==='next'&&$next['seriesId']===$due['seriesId']&&$next['text']===$due['text']&&$next['targetDate']===$due['assignedDate']&&(!($next['dueDate']&&$due['dueDate'])||$next['dueAt']===$due['dueAt'])&&array_intersect($next['targetKeys'],$due['targetKeys']))$matching[]=$nextKey;if(count($matching)===1){$nextKey=$matching[0];if(!$items[$nextKey]['dueDate']&&$due['dueDate']){$items[$nextKey]['dueDate']=$due['dueDate'];$items[$nextKey]['dueTime']=$due['dueTime'];$items[$nextKey]['dueAt']=$due['dueAt'];}$items[$nextKey]['aliases']=array_merge($items[$nextKey]['aliases'],$due['aliases']);$items[$nextKey]['sourceKeys']=array_values(array_unique(array_merge($items[$nextKey]['sourceKeys'],$due['sourceKeys'])));unset($items[$canonical]);}}
- if(!$withDetails)return array_values($items);
- $map=homeworkMaterialMap();$states=homeworkExplanationStates();foreach($items as &$item){$item['aliases']=array_values(array_unique($item['aliases']));$item['attachments']=homeworkMaterialItems($item['aliases'],$map);$item+=homeworkExplanationState($item['aliases'],$states);}unset($item);return array_values($items);
+ $states=homeworkExplanationStates();$map=$withDetails?homeworkMaterialMap():[];
+ foreach($items as $id=>&$item){
+  $item['aliases']=array_values(array_unique($item['aliases']));
+  $status=homeworkExplanationState($item['aliases'],$states);
+  if($status['postponed']&&!$includePostponed){unset($items[$id]);continue;}
+  if($withDetails){$item['attachments']=homeworkMaterialItems($item['aliases'],$map);$item+=$status;}
+ }unset($item);return array_values($items);
+}
+// Include mirrored "this lesson" / "next lesson" IDs, not just the
+// original saved ID. A student's own completion state remains independent.
+function homeworkPostponedIds(){
+ static $cached=null;if($cached!==null)return $cached;
+ $ids=[];foreach(homeworkExplanationStates() as $id=>$entry)
+  if(($entry['scope']??'')==='explanation'&&!empty($entry['postponed']))$ids[$id]=true;
+ if(!$ids)return $cached=[];
+ foreach(homeworkSharedAssignments(false,true) as $item)if(array_intersect_key($ids,array_fill_keys($item['aliases'],true)))
+  foreach($item['aliases'] as $id)$ids[$id]=true;
+ return $cached=$ids;
+}
+function homeworkPublicFields($record,$owner,$postponed){
+ $fields=['homework'=>(string)($record['homework']??''),'dueHomework'=>(string)($record['dueHomework']??'')];
+ if(!$postponed)return $fields;
+ $refs=homeworkRecordRefs($record,$owner);
+ foreach(['next'=>'homework','due'=>'dueHomework'] as $kind=>$field){
+  $hidden=[];foreach($refs[$kind] as $ref)if(array_intersect_key($postponed,array_fill_keys(array_merge([$ref['id']],$ref['aliases']??[]),true)))$hidden[$ref['text']]=true;
+  if($hidden)$fields[$field]=implode("\n",array_filter(preg_split('/\R/u',$fields[$field]),fn($line)=>!isset($hidden[trim($line)])));
+ }
+ return $fields;
+}
+function homeworkPublicRecordList($records){
+ $postponed=homeworkPostponedIds();
+ if(!$postponed)return groupRecordList($records,true);
+ $rows=homeworkSharedRows();$owners=[];
+ foreach($rows as $row)$owners[canonicalLessonKey(policyKey($row))]=$row;
+ foreach(lessonGroups() as $g)if(!empty($g['active'])&&($members=groupRows($g,$rows)))$owners[$g['key']]=$members[0];
+ // Filter the common record before groupRecordList strips identity metadata
+ // and mirrors its student-facing fields onto each member period.
+ foreach($records as $key=>&$record)$record=array_replace($record,homeworkPublicFields($record,$owners[$key]??homeworkRecordOwner($key,$record,[]),$postponed));
+ unset($record);
+ return groupRecordList($records,true);
 }
 // Calendar summaries use the effective due date, not the date the homework was given.
 function homeworkGeneratorDueDays($items){
@@ -125,7 +165,7 @@ function homeworkSharedCatalog($student){
 }
 function recordingSharedHomework($key){
  $context=recordingContext($key);$series=homeworkSharedSeriesId(homeworkRecordOwner($context['key'],[],homeworkSharedRows()));$items=[];$date='';$end='';
- foreach(homeworkSharedAssignments() as $item){if($item['seriesId']!==$series||$item['assignedDate']>$context['date']||($item['kind']==='next'&&$item['assignedDate']===$context['date']))continue;$items[]=$item;if($item['assignedDate']>$date)$date=$item['assignedDate'];}
+ foreach(homeworkSharedAssignments(true,true) as $item){if($item['seriesId']!==$series||$item['assignedDate']>$context['date']||($item['kind']==='next'&&$item['assignedDate']===$context['date']))continue;$items[]=$item;if($item['assignedDate']>$date)$date=$item['assignedDate'];}
  foreach(policyRows() as $r)if(homeworkSharedSeriesId($r)===$series&&recordingDate($r['日付'])===$date&&groupRowTime($r,'終了')>$end)$end=groupRowTime($r,'終了');
- return ['student'=>'','students'=>[],'completionScope'=>'explanation','date'=>$date,'endTime'=>$end,'endedAt'=>$date!==''&&$end!==''?$date.'T'.$end.':00+09:00':null,'serverNow'=>date('c'),'items'=>$items,'homework'=>implode("\n",array_column(array_filter($items,fn($i)=>!$i['checked']),'text')),'dueDate'=>$context['date']];
+ return ['student'=>'','students'=>[],'completionScope'=>'explanation','canPostpone'=>homeworkPostponementReady(),'date'=>$date,'endTime'=>$end,'endedAt'=>$date!==''&&$end!==''?$date.'T'.$end.':00+09:00':null,'serverNow'=>date('c'),'items'=>$items,'homework'=>implode("\n",array_column(array_filter($items,fn($i)=>!$i['checked']&&!$i['postponed']),'text')),'dueDate'=>$context['date']];
 }

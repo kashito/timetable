@@ -23,3 +23,10 @@ function homeworkMaterialMap(){
  $out=[];foreach(readJsonStrict(__DIR__.'/data/student_attachments.json') as $row){$key=(string)($row['key']??'');if(strpos($key,'HOMEWORK:')!==0)continue;$out[substr($key,9)][]=['id'=>$row['id'],'name'=>$row['name'],'size'=>$row['size']??0,'url'=>'student_file_download.php?id='.rawurlencode($row['id'])];}return $out;
 }
 function homeworkMaterialItems($ids,$map){$items=[];foreach(array_unique($ids) as $id)foreach($map[$id]??[] as $file)$items[$file['id']]=$file;return array_values($items);}
+
+function homeworkMaterialVisible($key){
+ if(strpos((string)$key,'HOMEWORK:')!==0)return true;
+ $staff=staffCurrent();if(in_array($staff['role']??'', ['admin','teacher'],true)&&empty($staff['mustChange']))return true;
+ require_once __DIR__.'/homework_explanation.php';
+ return !isset(homeworkPostponedIds()[substr($key,9)]);
+}
