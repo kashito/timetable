@@ -7,7 +7,7 @@ $getAction=($_SERVER['REQUEST_METHOD']??'GET')==='GET'?($_GET['action']??''):'';
 if($getAction!=='homework') $actor=staffRequire($getAction==='generator_due_homework');
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
-if($getAction==='generator_due_homework'){
+if(in_array($getAction,['generator_due_homework','whole_due_homework'],true)){
  echo json_encode(['ok'=>true,'days'=>(object)homeworkGeneratorDueDays(homeworkSharedAssignments(false))],JSON_UNESCAPED_UNICODE);
  exit;
 }

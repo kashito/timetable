@@ -4,7 +4,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {boundary}=require('./homework-detail-browser.cjs');
 (async()=>{
  const browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,headless:true,args:['--no-sandbox']}:{channel:'msedge',headless:true});
- try{for(const width of [390,1280]){
+ try{for(const width of [390,1280])for(const whole of [false,true]){
   const context=await browser.newContext({viewport:{width,height:900},timezoneId:'Asia/Tokyo',isMobile:width===390,hasTouch:width===390});
   try{
    const page=await context.newPage(),errors=[];
@@ -14,8 +14,9 @@ const {boundary}=require('./homework-detail-browser.cjs');
    const item=(text,dueTime='',explicit=false,assignedBy)=>({className:'検証クラス',text,dueTime,explicit,assignedBy});
    const days={'2026-10-07':[item('前回からの宿題'),item('当日までの予習')],'2026-10-08':[item('当日に出した宿題')],'2026-10-10':[item('授業がない日の期限','18:30',true,['前回の先生'])]};
    let reads=0;
-   await context.route('**/lesson_record_api.php?action=generator_due_homework*',route=>{reads++;return route.fulfill({json:{ok:true,days}});});
-   await page.goto('https://test.local/schedule_generator.php');
+   const endpoint=whole?'whole_due_homework':'generator_due_homework';
+   await context.route('**/lesson_record_api.php?action='+endpoint+'*',route=>{reads++;return route.fulfill({json:{ok:true,days}});});
+   await page.goto('https://test.local/'+(whole?'teacher2026summer.html':'schedule_generator.php'));
    const summary=date=>page.locator('[data-homework-date="'+date+'"]');
    await page.waitForFunction(()=>document.querySelector('[data-homework-date="2026-10-07"]')?.textContent.includes('前回からの宿題'));
    const details=page.locator('[data-day-expand="2026-10-07"]');
@@ -27,6 +28,7 @@ const {boundary}=require('./homework-detail-browser.cjs');
    assert.doesNotMatch(await today.innerText(),/当日に出した宿題/);
    assert.match(await summary('2026-10-08').textContent(),/当日に出した宿題/);
    assert.match(await summary('2026-10-10').textContent(),/授業がない日の期限（18:30まで）（前回の先生）/);
+   if(whole&&!(await page.locator('#teacherFilter').isVisible()))await page.getByText('絞り込み条件',{exact:true}).click();
    await page.locator('#teacherFilter').selectOption('検証講師');
    await page.waitForFunction(()=>document.querySelector('[data-homework-date="2026-10-10"]')?.hidden===true);
    await page.locator('#teacherFilter').selectOption('');
@@ -36,7 +38,7 @@ const {boundary}=require('./homework-detail-browser.cjs');
    await page.waitForFunction(()=>document.querySelector('[data-homework-date="2026-10-07"]')?.textContent.includes('更新した宿題'));
    assert(reads>before);assert.equal(await today.locator('.whole-day-homework-item').count(),1);
    assert.deepEqual(errors,[]);
-   console.log('PASS '+width+' px: due-day display, linked periods, filters and refresh');
+   console.log('PASS '+(whole?'whole timetable':'generator')+' '+width+' px: due-day display, linked periods, filters and refresh');
   }finally{await context.close();}
  }}finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -46,6 +46,10 @@ class GeneratorDueHomeworkTests(unittest.TestCase):
         self.assertCountEqual([r['text'] for r in data['days']['2026-10-13']], ['前の授業で課した課題', 'この授業までに予習'])
         self.assertEqual([r['text'] for r in data['days']['2026-10-20']], ['次の授業の課題'])
         self.assertNotIn('出してはいけないカルテ', str(data))
+        whole='lesson_record_api.php?action=whole_due_homework'
+        self.assertEqual(self.request(whole,client=self.client())[0],401)
+        self.assertEqual(self.request(whole,client=self.teacher),(200,data))
+        self.assertNotIn('次の授業の課題',[item['text'] for item in data['days']['2026-10-13']])
         self.assertEqual(self.request('lesson_record_api.php?action=homework', client=self.client())[1]['records'][fixture.key(first)]['homework'], '次の授業の課題')
 
 
