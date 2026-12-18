@@ -83,7 +83,7 @@
 
 /* Course subjects chosen during a lesson, without changing its scheduled name. */
 .lesson-subject-tabs{margin:0 0 12px;padding:12px 16px;background:#f5f9fc;border:1px solid #cad9e6;border-radius:12px;color:#20354a;min-width:0;max-width:100%;box-sizing:border-box}
-.lesson-subject-tabs[hidden],.lesson-subject-panel[hidden],.lesson-subject-tabs [hidden]{display:none!important}
+.lesson-subject-tabs[hidden],.lesson-subject-tabs [hidden]{display:none!important}
 .lesson-subject-head,.lesson-subject-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .lesson-subject-tablist{display:flex;gap:6px;flex-wrap:wrap;align-items:center;min-width:0}
 .lesson-subject-tablist .ws-button{min-height:38px;box-sizing:border-box;overflow-wrap:anywhere}
@@ -95,21 +95,19 @@
 .lesson-subject-form{margin-top:10px;border-top:1px solid #cedde9;padding:10px 0 0;min-width:0}
 .lesson-subject-form>*{margin:0 8px 8px 0}
 .lesson-subject-form input,.lesson-subject-form select{font:inherit;box-sizing:border-box;max-width:100%;padding:8px;border:1px solid #b3c8d8;border-radius:7px}
-.lesson-subject-panel{min-width:0}
-.lesson-subject-savebar{display:flex;align-items:center;gap:12px}
-.lesson-subject-savebar .ws-button{min-height:44px}
-.lesson-subject-savebar .lesson-subject-help{margin:0}
-.lesson-subject-history details,.lesson-subject-history{overflow-wrap:anywhere}
-.lesson-subject-history p{white-space:pre-wrap;margin:.35em 0}
+.lesson-subject-field{display:none!important}
+.subject-tab-open .lesson-subject-field{display:block!important}
+.subject-tab-open .lesson-subject-common-input{display:none!important}
+.subject-tab-open .lesson-detail-teachers .shared-notes-toolbar[inert]{opacity:.65}
+.subject-tab-open .lesson-detail-teachers :is(.lesson-detail-save-help,.lesson-detail-description){visibility:hidden}
+.lesson-detail-single .lesson-subject-field[data-subject-field=memo],
+.lesson-detail-generator .lesson-subject-field[data-subject-field=memo],
+.group-detail-page .lesson-subject-field[data-subject-field=memo]{min-height:190px}
+.lesson-detail-single .lesson-subject-field[data-subject-field=message]{min-height:180px!important;max-height:420px!important;line-height:1.6!important;overflow-y:auto!important;white-space:pre-wrap!important}
+.lesson-subject-history-dialog{max-width:min(600px,calc(100vw - 32px));max-height:80dvh;overflow:auto;border:1px solid #cad9e6;border-radius:12px;padding:16px;color:#20354a}
+.lesson-subject-history-dialog::backdrop{background:#172b40a1}
+.lesson-subject-history-dialog p{white-space:pre-wrap;overflow-wrap:anywhere}
 .lesson-subject-history-item{padding:.55em 0;border-bottom:1px solid #dbe5ec}
-#teacherOpsModal.subject-tab-open #opsBody > :not(.lesson-subject-panel),
-#modal.subject-tab-open .modal-content-scroll > :not(.lesson-subject-panel),
-#groupContent.subject-tab-open > :not(.lesson-subject-tabs,.lesson-subject-panel),
-#teacherOpsModal.subject-tab-open :is(.ops-footer,.lesson-detail-shortcuts),
-#modal.subject-tab-open :is(.modal-actions,.lesson-detail-shortcuts,#formMsg),
-.group-detail-page:has(#groupContent.subject-tab-open) .group-savebar:not(.lesson-subject-savebar){display:none!important}
 #teacherOpsModal .lesson-subject-tabs{margin:10px 12px;flex:none}
 @media(max-width:600px){.lesson-subject-tabs{padding:10px}.lesson-subject-tablist .ws-button,.lesson-subject-actions .ws-button{min-height:42px}.lesson-subject-head{gap:6px}}
 .lesson-subject-actions .lesson-subject-suggest{border-style:dashed;background:#f5f9fc}
-/* The floating memo launcher must not cover the filtered detail's save action. */
-body:has(:is(#teacherOpsModal,#modal).subject-tab-open:not(.hidden),#groupContent.subject-tab-open:not([hidden])) #cmLauncher{display:none!important}

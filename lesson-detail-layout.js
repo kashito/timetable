@@ -148,6 +148,6 @@ function generator(mode){
  }
  columns.append(main,reference);ops.append(columns);modal.querySelector('.modal-actions')?.classList.add('group-savebar');
 }
-window.LessonDetailLayout={single,generator,generatorShortcuts,group,card};
+window.LessonDetailLayout={single,generator,generatorShortcuts,group};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',group);else group();
 })();
