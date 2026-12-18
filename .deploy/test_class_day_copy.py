@@ -6,6 +6,8 @@ import unittest
 import test_lesson_creation as fixture
 
 class ClassDayCopyTests(unittest.TestCase):
+    # Production runs PHP 7.4, which does not provide PHP 8's str_contains.
+    php_options=['-d','disable_functions=str_contains']
     setUpClass=classmethod(fixture.LessonCreationTests.setUpClass.__func__)
     tearDownClass=classmethod(fixture.LessonCreationTests.tearDownClass.__func__)
     write=classmethod(fixture.LessonCreationTests.write.__func__)
@@ -94,6 +96,14 @@ class ClassDayCopyTests(unittest.TestCase):
         self.assertEqual(self.snapshot(),before)
         _,j=self.request('class_manage_api.php')
         self.assertIn('関連する記録',next(c for c in j['classes'] if c['name']==name)['deleteReason'])
+
+    def test_class_list_handles_existing_compound_keys_on_legacy_php(self):
+        self.assertEqual(self.post('class_manage_api.php',self.class_payload())[0],200)
+        # An archive may have a lesson key in metadata not literally called "key".
+        self.write('lesson_move_archive.json',{'archive':{'memberKeys':['2026-08-01|①|新規検証クラス|検証講師|授業|英語']}})
+        code,j=self.request('class_manage_api.php')
+        self.assertEqual(code,200,j)
+        self.assertIn('関連する記録',next(c for c in j['classes'] if c['name']=='新規検証クラス')['deleteReason'])
 
     def test_generator_visibility_delta_preserves_other_management_changes(self):
         p=self.class_payload(action='visibility')

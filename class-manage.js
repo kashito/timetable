@@ -4,7 +4,16 @@ function message(text,error=false){$('classManageMessage').textContent=text;$('c
 function render(){const q=$('classManageSearch').value.trim(),show=$('classManageHidden').checked;
  $('classManageList').innerHTML=classes.filter(c=>(show||!c.hidden)&&c.name.includes(q)).map(c=>`<article class="directory-row ${c.hidden?'is-hidden':''}"><div class="directory-info"><p class="directory-name">${esc(c.name)}${c.hidden?'<span class="directory-badge">選択肢で非表示</span>':''}</p><span class="ws-muted">参加生徒 ${new Set(Workspace.roster(c.name,Workspace.today()).map(r=>r['生徒名'])).size}人 / 授業予定 ${c.lessons}コマ</span></div><div class="directory-actions"><a class="ws-button" href="${Workspace.classLink(c.name)}">予定一覧</a><button class="ws-button" data-manage-class="${esc(c.name)}">参加生徒</button><button class="ws-button" data-class-action="rename" data-class-name="${esc(c.name)}">名前を変更</button><button class="ws-button" data-class-action="clone" data-class-name="${esc(c.name)}">複製して編集</button><button class="ws-button" data-class-action="visibility" data-class-name="${esc(c.name)}" aria-label="${esc(c.name)}を${c.hidden?'再表示':'非表示'}">${c.hidden?'再表示':'非表示'}</button><button class="ws-button" data-class-action="delete" data-class-name="${esc(c.name)}" aria-label="${esc(c.name)}を削除">削除</button></div></article>`).join('')||'<p class="directory-empty">該当するクラスはいません。</p>';
 }
-async function reload(){await Workspace.refresh();const j=await Workspace.api('class_manage_api.php');classes=(j.classes||[]).sort((a,b)=>a.name.localeCompare(b.name,'ja'));version=j.version;render();}
+async function classApi(payload){
+ const response=await fetch('class_manage_api.php',payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{cache:'no-store'});
+ const data=await response.json().catch(()=>null);
+ if(!data||typeof data!=='object'){
+  throw new Error(response.status===401?'管理者としてログインし直してください。':'クラス管理の応答を読み取れませんでした。時間をおいて再読み込みしてください。');
+ }
+ if(!response.ok||!data.ok)throw new Error(data.error||'クラス管理を更新できませんでした。');
+ return data;
+}
+async function reload(){try{await Workspace.refresh();}catch(e){if(e instanceof SyntaxError)throw new Error('参加生徒の情報を読み込めませんでした。時間をおいて再読み込みしてください。');throw e;}const j=await classApi();classes=(j.classes||[]).sort((a,b)=>a.name.localeCompare(b.name,'ja'));version=j.version;render();}
 async function edit(action,source){
  try{await reload();}catch(e){message(e.message,true);return;}
  const draftVersion=version,d=$('classEditDialog'),create=action==='create',clone=action==='clone',members=create||clone;let date=Workspace.today(),selected=new Set(create?[]:Workspace.roster(source,date).map(r=>r['生徒名'])),busy=false;
@@ -16,7 +25,7 @@ async function edit(action,source){
  $('classEditSave').onclick=async()=>{
   if(busy)return;const name=$('classEditName').value.trim();if(!name||name===source){$('classEditMessage').textContent=create?'クラス名を入力してください。':'元のクラスとは異なる名前を入力してください。';return;}
   busy=true;d.querySelectorAll('button,input').forEach(el=>el.disabled=true);$('classEditMessage').textContent='保存中…';
-  try{await Workspace.api('class_manage_api.php',{action,sourceClass:source,name,version:draftVersion,...(members?{date,names:[...selected]}:{})});d.close();await reload();message(members?`${name}を追加しました。コマ生成で授業を配置できます。`:`${source}を${name}に変更しました。`);}
+  try{await classApi({action,sourceClass:source,name,version:draftVersion,...(members?{date,names:[...selected]}:{})});d.close();await reload();message(members?`${name}を追加しました。コマ生成で授業を配置できます。`:`${source}を${name}に変更しました。`);}
   catch(e){$('classEditMessage').textContent=e.message;$('classEditMessage').classList.add('error');}
   finally{busy=false;d.querySelectorAll('button,input').forEach(el=>el.disabled=false);}
  };
@@ -36,7 +45,7 @@ function manage(action,c){
   if(busy)return;busy=true;d.querySelectorAll('button').forEach(el=>el.disabled=true);
   $('classActionStatus').textContent='保存中…';
   try{
-   await Workspace.api('class_manage_api.php',{action,sourceClass:c.name,version:draftVersion,...(deleting?{confirmed:true}:{hidden:hide})});
+   await classApi({action,sourceClass:c.name,version:draftVersion,...(deleting?{confirmed:true}:{hidden:hide})});
    d.close();
    try{await reload();message(`${c.name}を${deleting?'削除':hide?'非表示に':'再表示'}しました。`);}
    catch{message('変更は保存しました。一覧を再読み込みしてください。',true);}
@@ -46,7 +55,7 @@ function manage(action,c){
  d.showModal();$('classActionCancel').focus();
 }
 $('classManageCreate').onclick=()=>edit('create','');
-$('classManageSearch').oninput=render;$('classManageHidden').onchange=render;$('classManageReload').onclick=()=>reload().catch(e=>message(e.message,true));
+$('classManageSearch').oninput=render;$('classManageHidden').onchange=render;$('classManageReload').onclick=()=>reload().then(()=>message('')).catch(e=>message(e.message,true));
 $('classManageList').onclick=e=>{const b=e.target.closest('[data-class-action]');if(!b)return;const {classAction:action,className:name}=b.dataset;const c=classes.find(row=>row.name===name);if(!c)return;if(action==='visibility'||action==='delete')manage(action,c);else edit(action,name);};
 document.addEventListener('roster-updated',()=>reload().catch(e=>message(e.message,true)));
 StaffAuth.ready.then(async j=>{if(j.user?.role!=='admin'){message('クラス管理は管理者が操作します。',true);return;}$('classManagePanel').hidden=false;await reload();}).catch(e=>message(e.message,true));

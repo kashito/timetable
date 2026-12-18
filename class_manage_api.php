@@ -44,7 +44,7 @@ if($unused){
    if(is_string($key))$mark($key);
    if(is_array($entry))$scan($entry);
    elseif(in_array($key,['クラス','className','class','key','fromKey','eventKey','lessonKey','originalEventKey'],true)
-       ||(is_string($entry)&&str_contains($entry,'|')))$mark($entry);
+       ||(is_string($entry)&&strpos($entry,'|')!==false))$mark($entry);
   }
  };
  foreach([$base['schedule']??[],$edits,$adds] as $rows)$scan($rows);

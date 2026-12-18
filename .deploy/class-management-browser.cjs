@@ -18,12 +18,15 @@ const {boundary}=require('./homework-detail-browser.cjs');
      {name:'未使用クラス',lessons:0,hidden:false,deleteReason:''}
     ];
     const students=()=>classes.map(c=>({'クラス':c.name,'生徒名':c.lessons?'検証生徒':''}));
-    let version=1;
+    let version=1,emptyResponse=true;
     await ctx.route('**/class_manage.php',r=>r.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(__dirname,'../class_manage.php'),'utf8').replace(/<\?php[\s\S]*?\?>/g,'')}));
     await ctx.route('**/class_members_api.php*',r=>r.fulfill({json:{ok:true,students:students(),directory:{}}}));
     await ctx.route("**/data_api.php*",r=>r.fulfill({json:{ok:true,initialized:true,students:students(),schedule:[{"日付":"2026-10-07","時間番号":"①","クラス":"検証クラス","担当講師":"検証講師","種別":"授業","科目":"英語","教室":"青","開始":"13:30","終了":"14:10"}]}}));
     await ctx.route('**/class_manage_api.php*',r=>{
-     if(r.request().method()==='GET')return r.fulfill({json:{ok:true,classes,version:String(version)}});
+     if(r.request().method()==='GET'){
+      if(emptyResponse){emptyResponse=false;return r.fulfill({status:500,contentType:'application/json',body:''});}
+      return r.fulfill({json:{ok:true,classes,version:String(version)}});
+     }
      const data=r.request().postDataJSON(),row=classes.find(c=>c.name===data.sourceClass);posts.push(data);
      assert.equal(data.version,String(version));assert.ok(row);version++;
      if(data.action==='delete'){assert.equal(data.confirmed,true);assert.equal(row.deleteReason,'');classes.splice(classes.indexOf(row),1);}
@@ -36,6 +39,9 @@ const {boundary}=require('./homework-detail-browser.cjs');
     const press=el=>mobile?el.tap():el.click();
     const button=(name)=>page.getByRole('button',{name,exact:true});
     const active=page.locator('#classManageList article').filter({hasText:'検証クラス'});
+    await page.getByText('クラス管理の応答を読み取れませんでした。時間をおいて再読み込みしてください。',{exact:true}).waitFor();
+    await press(button('再読み込み'));
+    await active.waitFor();
     await press(button('検証クラスを非表示'));
     await press(button('非表示にする'));
     await page.getByText('検証クラスを非表示にしました。',{exact:true}).waitFor();
