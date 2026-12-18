@@ -14,8 +14,7 @@ async function api(key,fields=null,subject=''){
 function mount(scope,anchor,key,mode){
  if(!scope||!anchor||!key)return;
  let old=mounts.get(scope);
- if(old?.key===key&&old.shell.isConnected&&!old.shell.hidden)return;
- if(old){old.shell.remove();scope.classList.remove('subject-tab-open');}
+ if(old?.key===key&&old.shell.isConnected&&old.panel.isConnected&&!old.shell.hidden)return;
  const state=sessions.get(key)||{drafts:new Map(),subjects:[],suggestions:[],active:'',loaded:false};
  sessions.set(key,state);
  const shell=node('section','','lesson-subject-tabs');shell.setAttribute('aria-label','授業内の科目タブ');
@@ -24,9 +23,12 @@ function mount(scope,anchor,key,mode){
  const actions=node('div','','lesson-subject-actions'),form=node('div','','lesson-subject-form');
  const status=node('p','','lesson-subject-status');status.setAttribute('role','status');
  const panel=node('div','','lesson-subject-panel');panel.setAttribute('role','tabpanel');let seq=0;
- const view={key,shell};mounts.set(scope,view);
+ const content=mode==='single'?scope.querySelector('#opsBody'):mode==='generator'?scope.querySelector('.modal-content-scroll'):scope;
+ if(!content||!window.LessonDetailLayout?.card)return;
+ if(old){old.shell.remove();old.panel.remove();scope.classList.remove('subject-tab-open');}
+ const view={key,shell,panel};mounts.set(scope,view);
  if(mode==='group')scope.prepend(shell);else anchor.after(shell);
- shell.append(head,form,status,panel);head.append(list,actions);
+ shell.append(head,form,status);head.append(list,actions);content.append(panel);
  let working=false,formMode='',active=state.active;
  const alive=()=>mounts.get(scope)===view&&shell.isConnected&&!shell.hidden;
  function say(text,error=false){status.textContent=text;status.classList.toggle('error',error);}
@@ -59,7 +61,7 @@ function mount(scope,anchor,key,mode){
  }
  function choose(label){
   active=state.active=label;formMode='';say('');render();
-  if(label){if(!state.drafts.has(label))panel.replaceChildren(node('p','科目の記録を読み込み中…'));load(label);}
+  if(label){if(!state.drafts.has(label))say('科目の記録を読み込み中…');load(label);}
  }
  function renderForm(){
   form.hidden=!formMode;form.replaceChildren();
@@ -109,16 +111,31 @@ function mount(scope,anchor,key,mode){
   panel.hidden=!active;
   if(!active)return;
   const draft=fields(active),label=active;
-  const title=node('h3',label+'の記録');
-  panel.append(title,node('p','カルテと連絡はこの科目の先生向けです。出欠・宿題・生徒へのお知らせは「共通」にあります。','lesson-subject-help'));
-  if(draft.updatedAt){
-   const at=draft.updatedAt.slice(0,16).replace('T',' ');
-   panel.append(node('p','最終保存：'+at+(draft.by?'　'+draft.by:''),'lesson-subject-help'));
+  const columns=node('div','','group-detail-columns');
+  const main=node('div','','group-main-column');
+  const reference=node('aside','','group-reference-column');
+  reference.setAttribute('aria-label','この科目の参考情報');
+  const make=window.LessonDetailLayout.card;
+  const karte=make('karte','カルテ（この授業の記録）',3,'授業で取り組んだ内容、生徒の様子、次回の指導への引き継ぎを記録します。');
+  const teachers=make('teachers','先生への連絡',5,'この科目を担当する先生への連絡・相談を書きます。');
+  const mark=node('span',draft.dirty?'未保存':'','lesson-subject-help');mark.setAttribute('role','status');
+  for(const [field,titleText,section] of [['memo','カルテ本文',karte],['message','先生への連絡を入力',teachers]]){
+   const wrap=node('label',titleText,'lesson-detail-field-label'),box=node('textarea');
+   box.dataset.subjectField=field;box.rows=field==='memo'?6:4;box.maxLength=field==='memo'?12000:6000;box.value=draft[field]||'';
+   box.id='lesson-subject-'+mode+'-'+field;wrap.htmlFor=box.id;
+   box.oninput=()=>{draft[field]=box.value;draft.dirty=true;state.drafts.set(label,draft);mark.textContent='未保存';};
+   if(!state.drafts.has(label))box.disabled=true;section.append(wrap,box);
   }
-  const history=node('details','','lesson-subject-history');history.open=true;
+  if(draft.latest){
+   const comparison=node('details','','lesson-subject-history');comparison.open=true;
+   comparison.append(node('summary','別の画面で保存された内容（入力中の内容は上の欄に残っています）'),
+    node('p','カルテ：'+(draft.latest.memo||'（空欄）')),node('p','先生への連絡：'+(draft.latest.message||'（空欄）')));
+   teachers.append(comparison);
+  }
+  const history=node('section','','ws-panel lesson-detail-card lesson-subject-history');
+  history.append(node('h3','この科目の前回までの記録','lesson-detail-heading'));
   const historyRows=draft.history||[];
-  history.append(node('summary','この科目の前回までの記録'+(historyRows.length?'（'+historyRows.length+'件）':'')));
-  if(!historyRows.length)history.append(node('p','まだ同じ科目の記録はありません。','lesson-subject-help'));
+  if(!historyRows.length)history.append(node('p','まだ同じ科目の記録はありません。','lesson-detail-description'));
   for(const prior of historyRows){
    const article=node('article','','lesson-subject-history-item');
    article.append(node('strong',prior.date+(prior.slot?' '+prior.slot:'')+(prior.by?'　'+prior.by:'')+(prior.legacy?'（以前のカルテ）':prior.previousStructure?'（連結変更前の記録）':'')));
@@ -126,24 +143,12 @@ function mount(scope,anchor,key,mode){
    if(prior.message)article.append(node('p','先生への連絡：'+prior.message));
    history.append(article);
   }
-  panel.append(history);
-  const formArea=node('div','','lesson-subject-editor');
-  for(const [field,titleText] of [['memo','今回のカルテ'],['message','この科目の先生への連絡']]){
-   const wrap=node('label',titleText), box=node('textarea');box.dataset.subjectField=field;box.rows=field==='memo'?5:3;box.maxLength=field==='memo'?12000:6000;box.value=draft[field]||'';
-   box.oninput=()=>{draft[field]=box.value;draft.dirty=true;state.drafts.set(label,draft);mark.textContent='未保存';};
-   if(!state.drafts.has(label))box.disabled=true;wrap.append(box);formArea.append(wrap);
-  }
-  const mark=node('span',draft.dirty?'未保存':'','lesson-subject-help');mark.setAttribute('role','status');
-  const saveBtn=button('このタブを保存',()=>save(label));
+  const saveBtn=button('このタブを保存',()=>save(label));saveBtn.classList.add('primary');
   if(!state.drafts.has(label))saveBtn.disabled=true;
-  if(draft.latest){
-   const comparison=node('details','','lesson-subject-history');comparison.open=true;
-   comparison.append(node('summary','別の画面で保存された内容（入力中の内容は上の欄に残っています）'),
-    node('p','カルテ：'+(draft.latest.memo||'（空欄）')),node('p','先生への連絡：'+(draft.latest.message||'（空欄）')));
-   panel.append(comparison);
-  }
-  const bar=node('div','','lesson-subject-actions');bar.append(saveBtn,mark);
-  panel.append(formArea,bar);
+  if(draft.updatedAt)mark.textContent=draft.dirty?'未保存':'最終保存：'+draft.updatedAt.slice(0,16).replace('T',' ')+(draft.by?'　'+draft.by:'');
+  const bar=node('div','','group-savebar lesson-subject-savebar');bar.append(saveBtn,mark);
+  main.append(karte,teachers);reference.append(history);columns.append(main,reference);
+  panel.setAttribute('aria-label',label+'の記録');panel.append(columns,bar);
   if(focusedField){
    const next=panel.querySelector('[data-subject-field="'+focusedField+'"]');
    next?.focus({preventScroll:true});if(cursor)next?.setSelectionRange(...cursor);
@@ -197,7 +202,7 @@ function mount(scope,anchor,key,mode){
  render();load(active,true);
 }
 function clear(scope){
- const current=mounts.get(scope);if(!current)return;current.shell.hidden=true;
+ const current=mounts.get(scope);if(!current)return;current.shell.hidden=true;current.panel.hidden=true;
  scope.classList.remove('subject-tab-open');
 }
 window.LessonSubjectTabs={mount,clear};
