@@ -185,26 +185,33 @@ function renderLessonVisibilityList(){
   host.innerHTML=names.length?names.map(name=>`<label class="lesson-visibility-item"><input type="checkbox" data-lesson-visible="${esc(name)}" ${hiddenClassNames.has(name)?'':'checked'}><span>${esc(name)}</span></label>`).join(''):'<div class="lesson-visibility-empty">登録されている授業がありません。</div>';
   host.querySelectorAll('[data-lesson-visible]').forEach(cb=>cb.addEventListener('change',async()=>{
     const name=cb.dataset.lessonVisible;
-    if(cb.checked) hiddenClassNames.delete(name); else hiddenClassNames.add(name);
-    cb.disabled=true;
+    const checked=cb.checked;
+    setVisibilityBusy(true);
     try{
-      const r=await fetch('lesson_visibility_api.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hidden:[...hiddenClassNames]})});
-      const j=await r.json(); if(!r.ok||!j.ok) throw new Error(j.error||'保存失敗');
+      await saveLessonVisibility({action:'visibility',name,hidden:!checked});
       $('lessonVisibilityStatus').textContent='✓ 保存しました';
-      refreshChoices();
     }catch(e){
-      if(cb.checked) hiddenClassNames.add(name); else hiddenClassNames.delete(name);
-      cb.checked=!cb.checked;
+      cb.checked=!checked;
       $('lessonVisibilityStatus').textContent='保存失敗：'+(e.message||e);
-    }finally{cb.disabled=false;}
+    }finally{setVisibilityBusy(false);}
   }));
 }
+function setVisibilityBusy(busy){
+  $('lessonVisibilityList')?.querySelectorAll('input').forEach(cb=>cb.disabled=busy);
+  const all=$('lessonVisibilityShowAll');if(all)all.disabled=busy;
+}
+async function saveLessonVisibility(payload){
+  const r=await fetch('lesson_visibility_api.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const j=await r.json();if(!r.ok||!j.ok||!Array.isArray(j.hidden))throw new Error(j.error||'保存失敗');
+  hiddenClassNames=new Set(j.hidden);
+  renderLessonVisibilityList();refreshChoices();
+}
 async function showAllLessonsInChoices(){
-  hiddenClassNames.clear();
-  const r=await fetch('lesson_visibility_api.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hidden:[]})});
-  const j=await r.json(); if(!r.ok||!j.ok) throw new Error(j.error||'保存失敗');
-  renderLessonVisibilityList(); refreshChoices();
-  $('lessonVisibilityStatus').textContent='✓ すべて表示に戻しました';
+  setVisibilityBusy(true);
+  try{
+    await saveLessonVisibility({hidden:[]});
+    $('lessonVisibilityStatus').textContent='✓ すべて表示に戻しました';
+  }finally{setVisibilityBusy(false);}
 }
 
 function allClassNames(){

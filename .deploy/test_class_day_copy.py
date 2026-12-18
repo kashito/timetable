@@ -20,7 +20,7 @@ class ClassDayCopyTests(unittest.TestCase):
 
     def setUp(self):
         fixture.LessonCreationTests.setUp(self)
-        for n in ['class_manage_api.php','week_copy_api.php']:shutil.copyfile(fixture.ROOT/n,self.root/n)
+        for n in ['class_manage_api.php','lesson_visibility_api.php','week_copy_api.php']:shutil.copyfile(fixture.ROOT/n,self.root/n)
         for n in ['directory_state.json','lesson_visibility.json','week_copy_receipts.json','lesson_move_archive.json']:self.write(n,{})
         self.write('student_master.json',[{'生徒名':'検証生徒','クラス':'既存クラス','優先度':'5'}])
         self.source=fixture.row();self.source['_追加ID']='source'
@@ -41,6 +41,71 @@ class ClassDayCopyTests(unittest.TestCase):
         self.assertEqual(before,self.read('added_lessons.json'))
         self.assertTrue(any(r['クラス']==p['name'] and r['生徒名']=='' for r in self.read('student_master.json')))
         _,j=self.request('class_manage_api.php');self.assertTrue(any(c['name']==p['name'] and c['lessons']==0 for c in j['classes']))
+
+    def test_hide_existing_and_restore_without_touching_lessons(self):
+        p=self.class_payload(action='visibility')
+        p.update(sourceClass='検証クラス',hidden=True)
+        before=self.snapshot()
+        self.assertEqual(self.post('class_manage_api.php',p)[0],200)
+        after=self.snapshot()
+        self.assertEqual({k for k in after if before.get(k)!=after[k]}, {'lesson_visibility.json'})
+        self.assertEqual(self.request('lesson_visibility_api.php')[1]['hidden'],['検証クラス'])
+        p=self.class_payload(action='visibility')
+        p.update(sourceClass='検証クラス',hidden=False)
+        self.assertEqual(self.post('class_manage_api.php',p)[0],200)
+        self.assertEqual(self.request('lesson_visibility_api.php')[1]['hidden'],[])
+
+    def test_empty_class_deletion_requires_confirmation_and_preserves_other_classes(self):
+        p=self.class_payload(name='123')
+        self.assertEqual(self.post('class_manage_api.php',p)[0],200)
+        self.write('lesson_visibility.json',['123','別クラス'])
+        p=self.class_payload(action='delete')
+        p['sourceClass']='123'
+        before=self.snapshot()
+        self.assertEqual(self.post('class_manage_api.php',p)[0],400)
+        self.assertEqual(self.snapshot(),before)
+        p['confirmed']=True
+        self.assertEqual(self.post('class_manage_api.php',p)[0],200)
+        self.assertEqual(self.request('lesson_visibility_api.php')[1]['hidden'],['別クラス'])
+        _,j=self.request('class_manage_api.php')
+        self.assertNotIn('123',[c['name'] for c in j['classes']])
+        self.assertEqual([r['クラス'] for r in self.read('student_master.json')],['既存クラス'])
+        self.assertEqual(self.read('schedule_data.json')['students'],self.read('student_master.json'))
+        self.assertEqual(self.read('added_lessons.json'),[self.source])
+
+    def test_unsafe_deletion_is_blocked_even_when_records_are_not_listed(self):
+        p=self.class_payload()
+        self.assertEqual(self.post('class_manage_api.php',p)[0],200)
+        name=p['name']
+        for target,note in [('検証クラス','授業'),('既存クラス','参加生徒')]:
+            request=self.class_payload(action='delete')
+            request.update(sourceClass=target,confirmed=True)
+            before=self.snapshot()
+            code,j=self.post('class_manage_api.php',request)
+            self.assertEqual(code,409)
+            self.assertIn(note,j['error'])
+            self.assertEqual(self.snapshot(),before)
+        request=self.class_payload(action='delete')
+        request.update(sourceClass=name,confirmed=True)
+        archive='2026-08-01|①|'+name+'|検証講師|授業|英語'
+        self.write('lesson_records.json',{archive:{'memo':'保護対象'}})
+        before=self.snapshot()
+        self.assertEqual(self.post('class_manage_api.php',request)[0],409)
+        self.assertEqual(self.snapshot(),before)
+        _,j=self.request('class_manage_api.php')
+        self.assertIn('関連する記録',next(c for c in j['classes'] if c['name']==name)['deleteReason'])
+
+    def test_generator_visibility_delta_preserves_other_management_changes(self):
+        p=self.class_payload(action='visibility')
+        p.update(sourceClass='検証クラス',hidden=True)
+        self.assertEqual(self.post('class_manage_api.php',p)[0],200)
+        code,j=self.post('lesson_visibility_api.php',dict(action='visibility',name='既存クラス',hidden=True))
+        self.assertEqual(code,200)
+        self.assertEqual(j['hidden'],['検証クラス','既存クラス'])
+        self.assertEqual(self.post('lesson_visibility_api.php',dict(action='visibility',name='既存クラス',hidden=False))[1]['hidden'],['検証クラス'])
+        self.assertEqual(self.post('class_manage_api.php',p)[0],409)
+        self.assertEqual(self.request('class_manage_api.php',p,self.teacher,self.teacher_csrf)[0],403)
+        self.assertEqual(self.request('class_manage_api.php',p,self.client())[0],401)
 
     def test_create_selected_members_and_keep_existing_memberships(self):
         old=self.read('student_master.json');p=self.class_payload(names=['検証生徒','新しい検証生徒'])

@@ -250,7 +250,7 @@ body:has(#modal:not(.hidden)) .generator-today-nowline,body:has(#modal:not(.hidd
 
 <script src="teacher-ng-guard.js?v=20260910-r1"></script>
 <script src="school-holidays.js?v=20260912-r23"></script>
-<script src="generator-tools.js?v=20261218-karte-save"></script><script src="lesson-resize.js?v=20261128-vertical"></script><script src="schedule-generator.js?v=20261218-autosave"></script>
+<script src="generator-tools.js?v=20261218-karte-save"></script><script src="lesson-resize.js?v=20261128-vertical"></script><script src="schedule-generator.js?v=20261218-class-visibility"></script>
 
 
 <script id="generator-nowline-today-only-v2">

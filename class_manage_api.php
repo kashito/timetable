@@ -7,27 +7,103 @@ $dir=__DIR__.'/data';
 $base=readJsonStrict($dir.'/schedule_data.json');
 $students=readJsonStrict($dir.'/student_master.json',$base['students']??[]);
 $edits=readJsonStrict($dir.'/edited_lessons.json');$adds=readJsonStrict($dir.'/added_lessons.json');
-$visibility=readJsonStrict($dir.'/lesson_visibility.json');$schedule=policyRows();
+$visibilityFile=$dir.'/lesson_visibility.json';
+$visibility=readJsonStrict($visibilityFile);
+if(array_keys($visibility)===array_keys(array_values($visibility)))$visibility=['hidden'=>$visibility];
+$visibility['hidden']=array_values(array_unique(array_filter(
+ array_map(fn($v)=>is_string($v)?trim($v):'',is_array($visibility['hidden']??null)?$visibility['hidden']:[]),
+ fn($name)=>$name!==''
+)));
+$schedule=policyRows();
+$directory=readJsonStrict($dir.'/directory_state.json');
 $classes=[];
-foreach(array_merge($schedule,$students) as $r){$c=trim((string)($r['クラス']??''));if($c!=='')$classes[$c]=true;}
-$version=hash('sha256',json_encode([$base,$students,$edits,$adds,$visibility],JSON_UNESCAPED_UNICODE));
+$lessonCounts=[];$memberClasses=[];$historicalClasses=[];$placeholders=[];
+foreach($schedule as $r){$c=trim((string)($r['クラス']??''));if($c!==''){$classes[$c]=true;$lessonCounts[$c]=($lessonCounts[$c]??0)+1;}}
+foreach($students as $r){
+ $c=trim((string)($r['クラス']??''));if($c==='')continue;$classes[$c]=true;
+ if(trim((string)($r['生徒名']??''))!=='')$memberClasses[$c]=true;else $placeholders[$c]=true;
+}
+foreach($base['students']??[] as $r){
+ $c=trim((string)($r['クラス']??''));
+ if($c!==''&&trim((string)($r['生徒名']??''))!=='')$memberClasses[$c]=true;
+}
+// Only an unused directory entry may be deleted. Archived, renamed, and cancelled
+// lessons can still have associated records even when absent from the timetable.
+$unused=array_diff_key($placeholders,$lessonCounts,$memberClasses);
+if($unused){
+ $mark=function($value)use($unused,&$historicalClasses){
+  if(!is_string($value)&&!is_int($value))return;
+  $value=trim((string)$value);if(isset($unused[$value])){$historicalClasses[$value]=true;return;}
+  $parts=explode('|',$value);
+  $name=$parts[0]==='__CLASS_MEMO__'?($parts[1]??''):($parts[2]??'');
+  if(isset($unused[$name]))$historicalClasses[$name]=true;
+ };
+ $scan=function($value)use(&$scan,$mark){
+  if(!is_array($value))return;
+  foreach($value as $key=>$entry){
+   if(is_string($key))$mark($key);
+   if(is_array($entry))$scan($entry);
+   elseif(in_array($key,['クラス','className','class','key','fromKey','eventKey','lessonKey','originalEventKey'],true)
+       ||(is_string($entry)&&str_contains($entry,'|')))$mark($entry);
+  }
+ };
+ foreach([$base['schedule']??[],$edits,$adds] as $rows)$scan($rows);
+ foreach(($directory['classNameAliases']??[]) as $former=>$current){$mark($former);$mark($current);}
+ foreach(['lesson_records.json','class_state.json','lesson_groups.json','lesson_key_aliases.json',
+          'class_memos.json','memos.json','student_attachments.json','lesson_move_archive.json',
+          'lesson_fixed.json','room_overrides.json','schedule_overrides.json','payroll_rates.json',
+          'staff_requests.json','test_results.php','student_homework_checks.php','homework_explanation_checks.php',
+          'lesson_task_exclusions.php'] as $file)$scan(readJsonStrict($dir.'/'.$file));
+}
+$deleteReason=function($name)use($lessonCounts,$memberClasses,$historicalClasses,$placeholders){
+ if(isset($lessonCounts[$name]))return '授業予定・履歴があるため削除できません。';
+ if(isset($memberClasses[$name]))return '参加生徒の登録・履歴があるため削除できません。';
+ if(isset($historicalClasses[$name])||!isset($placeholders[$name]))return '関連する記録があるため削除できません。';
+ return '';
+};
+$version=hash('sha256',json_encode([$base,$students,$edits,$adds,$visibility,$directory,$historicalClasses],JSON_UNESCAPED_UNICODE));
 if($_SERVER['REQUEST_METHOD']==='GET'){
- $list=[];foreach(array_keys($classes) as $c)$list[]=['name'=>$c,'lessons'=>count(array_filter($schedule,fn($r)=>($r['クラス']??'')===$c)),'hidden'=>in_array($c,$visibility['hidden']??[],true)];
+ $list=[];foreach(array_keys($classes) as $c){$c=(string)$c;$reason=$deleteReason($c);$list[]=['name'=>$c,'lessons'=>$lessonCounts[$c]??0,'hidden'=>in_array($c,$visibility['hidden'],true),'deleteReason'=>$reason];}
  echo json_encode(['ok'=>true,'classes'=>$list,'version'=>$version],JSON_UNESCAPED_UNICODE);exit;
 }
 if($_SERVER['REQUEST_METHOD']!=='POST')staffFail('Method not allowed',405);
 $in=json_decode(file_get_contents('php://input'),true);if(!is_array($in))staffFail('入力形式が不正です',400);
-$old=trim((string)($in['sourceClass']??''));$new=trim((string)($in['name']??''));$action=$in['action']??'';
-if(!in_array($action,['rename','clone','create'],true))staffFail('不明な操作です',400);
+$old=is_string($in['sourceClass']??null)?trim($in['sourceClass']):'';
+$new=is_string($in['name']??null)?trim($in['name']):'';$action=$in['action']??'';
+if(!in_array($action,['rename','clone','create','visibility','delete'],true))staffFail('不明な操作です',400);
 if($action!=='create'&&!isset($classes[$old]))staffFail('元のクラスが見つかりません。一覧を再読み込みしてください。',409);
+if(!is_string($in['version']??null)||!hash_equals($version,$in['version']))staffFail('編集中にクラスや時間割が更新されました。一覧を再読み込みしてください。',409);
+if($action==='visibility'||$action==='delete'){
+ $changes=[];$wasHidden=in_array($old,$visibility['hidden'],true);
+ if($action==='visibility'){
+  if(!is_bool($in['hidden']??null))staffFail('表示状態を確認してください。',400);
+  $hide=$in['hidden'];
+ }else{
+  if(($in['confirmed']??null)!==true)staffFail('削除の確認が必要です。',400);
+  if(($reason=$deleteReason($old))!=='')staffFail($reason.' 非表示にしてください。',409);
+  $hide=false;
+  $keep=fn($r)=>trim((string)($r['クラス']??''))!==$old;
+  $changes[$dir.'/student_master.json']=array_values(array_filter($students,$keep));
+  if(is_file($dir.'/schedule_data.json')&&isset($base['students'])){
+   $base['students']=array_values(array_filter($base['students'],$keep));
+   $changes[$dir.'/schedule_data.json']=$base;
+  }
+ }
+ if($hide!==$wasHidden){
+  $visibility['hidden']=array_values(array_filter($visibility['hidden'],fn($v)=>$v!==$old));
+  if($hide)$visibility['hidden'][]=$old;
+  $visibility['updatedAt']=date('c');$changes[$visibilityFile]=$visibility;
+ }
+ if($changes&&!safeDataTransaction($changes))staffFail('保存できませんでした。再読み込みして確認してください。',500);
+ echo json_encode(['ok'=>true,'name'=>$old,'hidden'=>$hide],JSON_UNESCAPED_UNICODE);exit;
+}
 if($new===''||strlen($new)>300||preg_match('/[|\x00-\x1f\x7f]/u',$new))staffFail('クラス名を入力してください。「|」や改行は使えません。',400);
 if(isset($classes[$new]))staffFail('同じ名前のクラスがあります。別の名前にしてください。',409);
-$nameDirectory=readJsonStrict($dir.'/directory_state.json');$nameAliases=$nameDirectory['classNameAliases']??[];
+$nameAliases=$directory['classNameAliases']??[];
 if(isset($nameAliases[$new])){
  $target=$new;$seen=[];while(isset($nameAliases[$target])&&!isset($seen[$target])){$seen[$target]=true;$target=$nameAliases[$target];}
  if($action!=='rename'||$target!==$old)staffFail('その名前は別のクラスの旧名として使われています。別の名前にしてください。',409);
 }
-if(!hash_equals($version,(string)($in['version']??'')))staffFail('編集している間にクラスや時間割が更新されました。一覧を再読み込みし、もう一度編集してください。',409);
 $changes=[];
 if($action==='clone'||$action==='create'){
  $names=$in['names']??null;$date=(string)($in['date']??'');
