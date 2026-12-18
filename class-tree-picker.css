@@ -13,3 +13,8 @@
 .class-tree-foot{padding:10px 16px;border-top:1px solid #dce5ef;background:#f7fafd;flex:none}.class-tree-empty{font:14px/1.6 system-ui;color:#526a7d}
 .class-tree-trigger:focus-visible,.class-tree-dialog button:focus-visible,.class-tree-list summary:focus-visible{outline:3px solid #e09116;outline-offset:2px}
 @media(max-width:480px){.class-tree-head{padding:10px 12px}.class-tree-head h2{font-size:16px}.class-tree-list{padding:8px 10px}.class-tree-hint{font-size:10px}.class-tree-list .class-tree-children{margin-left:7px;padding-left:7px}}
+.class-tree-editbar,.class-tree-move{flex:none;padding:8px 16px;background:#f6f9fd;border-bottom:1px solid #dce5ef}
+.class-tree-editbar:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font:13px/1.5 system-ui}
+.class-tree-editbar button,.class-tree-move button,.class-tree-move-button{border:1px solid #a2b7c9;border-radius:7px;background:#fff;color:#18314b;padding:6px 9px;min-height:36px;cursor:pointer}
+.class-tree-move:not([hidden]){display:flex;align-items:end;flex-wrap:wrap;gap:6px 10px}.class-tree-move strong{flex-basis:100%}.class-tree-move label{flex:1 1 130px;min-width:0;font:13px/1.5 system-ui}.class-tree-move input{display:block;width:100%;box-sizing:border-box;padding:6px;font-size:16px}.class-tree-move button{margin:2px}
+.class-tree-row{display:flex;align-items:center;gap:6px}.class-tree-row .class-tree-choice{min-width:0;flex:1;overflow-wrap:anywhere}.class-tree-move-button{flex:none;min-height:44px}.is-editing .class-tree-choice{cursor:grab}.class-tree-drop-target>summary{outline:2px dashed #1658a0;background:#d5eaff}
