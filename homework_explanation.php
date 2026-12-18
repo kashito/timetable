@@ -27,8 +27,8 @@ function homeworkAssignedBy($ref){
 }
 function homeworkMergeAssignedBy($a,$b){return array_values(array_unique(array_merge($a,$b),SORT_STRING));}
 function homeworkTrackAssigner($ref,$existing,$assigner){
- if($existing!==null){$names=homeworkAssignedBy($existing);if($names)$ref['assignedBy']=$names;}
- elseif(is_string($assigner)&&trim($assigner)!=='')$ref['assignedBy']=[trim($assigner)];
+ if($existing!==null){$names=homeworkAssignedBy($existing);if($names)$ref['assignedBy']=$names;if(!empty($existing['assignedOn']))$ref['assignedOn']=$existing['assignedOn'];}
+ elseif(is_string($assigner)&&trim($assigner)!==''){$ref['assignedBy']=[trim($assigner)];$ref['assignedOn']=(new DateTimeImmutable('now',new DateTimeZone('Asia/Tokyo')))->format('Y-m-d');}
  return $ref;
 }
 function homeworkRecordRefs($record,$owner){
@@ -82,7 +82,7 @@ function homeworkApplyRefs($key,$record,$existing,$provided=null,$owner=null,$as
   $result[$kind]=array_values($refs);
  }unset($record['_homeworkRefSeedRevision']);$record['homeworkTaskRefs']=$result;return $record;
 }
-function homeworkSharedAssignments($withDetails=true,$includePostponed=false){
+function homeworkSharedAssignments($withDetails=true,$includePostponed=false,$withProvenance=false){
  $rows=homeworkSharedRows();$raw=currentLessonEntries(readJsonStrict(__DIR__.'/data/lesson_records.json'));$records=groupRecordList($raw);foreach(lessonGroups() as $g)if(!empty($g['active'])&&isset($records[$g['key']]))foreach(groupRows($g,$rows) as $member)$records[canonicalLessonKey(policyKey($member))]=$records[$g['key']];$days=[];$items=[];
  foreach($rows as $r)if(empty($r['日区分']))$days[homeworkSharedSeriesId($r)][recordingDate($r['日付'])][]=$r;
  foreach($days as $sid=>$dates){ksort($dates);$keys=array_keys($dates);foreach($dates as $date=>$members){
@@ -91,6 +91,10 @@ function homeworkSharedAssignments($withDetails=true,$includePostponed=false){
    foreach(['next','due'] as $kind)foreach($refs[$kind] as $ref){$canonical=$ref['id'];$targets=$kind==='due'?$members:$nextRows;$dueDate=$kind==='due'?$date:$next;
     if(!isset($items[$canonical]))$items[$canonical]=['id'=>$ref['id'],'canonicalId'=>$canonical,'text'=>$ref['text'],'seriesId'=>$sid,'className'=>$r['クラス'],'assignedDate'=>$date,'kind'=>$kind,'dueDate'=>$ref['dueDate']??'','dueTime'=>$ref['dueTime']??'','dueAt'=>homeworkDueAt($ref['dueDate']??'',$ref['dueTime']??''),'targetDate'=>$dueDate,'targetKeys'=>array_map('policyKey',$targets),'sourceKeys'=>[],'aliases'=>[]];
     if(!$withDetails)$items[$canonical]['assignedBy']=homeworkMergeAssignedBy($items[$canonical]['assignedBy']??[],homeworkAssignedBy($ref));
+    if($withProvenance||!$withDetails){
+     $source=['teachers'=>homeworkAssignedBy($ref),'assignedOn'=>$ref['assignedOn']??'','lessonOn'=>$date];
+     $items[$canonical]['assignmentSources'][]=$source;
+    }
     $items[$canonical]['aliases']=array_merge($items[$canonical]['aliases'],[$ref['id']],$ref['aliases']??[]);$items[$canonical]['sourceKeys'][]=policyKey($r);
    }
   }
@@ -98,6 +102,7 @@ function homeworkSharedAssignments($withDetails=true,$includePostponed=false){
  foreach($items as $canonical=>$due)if($due['kind']==='due'){$matching=[];foreach($items as $nextKey=>$next)if($next['kind']==='next'&&$next['seriesId']===$due['seriesId']&&$next['text']===$due['text']&&$next['targetDate']===$due['assignedDate']&&(!($next['dueDate']&&$due['dueDate'])||$next['dueAt']===$due['dueAt'])&&array_intersect($next['targetKeys'],$due['targetKeys']))$matching[]=$nextKey;if(count($matching)===1){$nextKey=$matching[0];if(!$items[$nextKey]['dueDate']&&$due['dueDate']){$items[$nextKey]['dueDate']=$due['dueDate'];$items[$nextKey]['dueTime']=$due['dueTime'];$items[$nextKey]['dueAt']=$due['dueAt'];}$items[$nextKey]['aliases']=array_merge($items[$nextKey]['aliases'],$due['aliases']);$items[$nextKey]['sourceKeys']=array_values(array_unique(array_merge($items[$nextKey]['sourceKeys'],$due['sourceKeys'])));unset($items[$canonical]);}}
  $states=homeworkExplanationStates();$map=$withDetails?homeworkMaterialMap():[];
  foreach($items as $id=>&$item){
+  if(isset($item['assignmentSources']))$item['assignmentSources']=array_values(array_unique($item['assignmentSources'],SORT_REGULAR));
   $item['aliases']=array_values(array_unique($item['aliases']));
   $status=homeworkExplanationState($item['aliases'],$states);
   if($status['postponed']&&!$includePostponed){unset($items[$id]);continue;}
@@ -148,6 +153,7 @@ function homeworkGeneratorDueDays($items){
   $key=$class."\0".$item['text']."\0".$time;
   if(isset($days[$date][$key]))$days[$date][$key]['explicit']=$days[$date][$key]['explicit']||$explicit;
   else $days[$date][$key]=['className'=>$class,'text'=>$item['text'],'dueTime'=>$time,'explicit'=>$explicit];
+  if(!empty($item['assignmentSources']))$days[$date][$key]['assignmentSources']=array_values(array_unique(array_merge($days[$date][$key]['assignmentSources']??[],$item['assignmentSources']),SORT_REGULAR));
   $names=homeworkMergeAssignedBy($days[$date][$key]['assignedBy']??[],homeworkAssignedBy($item));
   if($names)$days[$date][$key]['assignedBy']=$names;
  }
@@ -165,7 +171,7 @@ function homeworkSharedCatalog($student){
 }
 function recordingSharedHomework($key){
  $context=recordingContext($key);$series=homeworkSharedSeriesId(homeworkRecordOwner($context['key'],[],homeworkSharedRows()));$items=[];$date='';$end='';
- foreach(homeworkSharedAssignments(true,true) as $item){
+ foreach(homeworkSharedAssignments(true,true,true) as $item){
   if($item['seriesId']!==$series||$item['assignedDate']>$context['date']||($item['kind']==='next'&&$item['assignedDate']===$context['date']))continue;
   // Compare calendar dates in JST, not the current clock: same-day deadlines
   // are due for this lesson, while postponed tasks stay available to restore.

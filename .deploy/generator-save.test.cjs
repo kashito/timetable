@@ -10,7 +10,7 @@ function section(source,start,end){const a=source.indexOf(start),b=source.indexO
 const handlers=section(generator,'async function saveGeneratorTeacherMemo()','async function populateModal(')+
  section(generator,"let generatorModalSnapshot=",'async function requestCloseModal()')+
  section(generator,'function forceCloseModal()','async function deleteCurrentLesson()')+section(generator,'function showGeneratorSaveVerification(','async function saveForm()')+
- section(extras,'async function save(row=current)',"$('generatorRecordSave').onclick").replace('async function save(','async function saveRecord(');
+ section(extras,'async function save(row=current',"$('generatorRecordSave').onclick").replace('async function save(','async function saveRecord(');
 function deferred(){let resolve;const promise=new Promise(r=>{resolve=r});return {promise,resolve};}
 async function dialog(){
  const nodes=new Map();
@@ -18,7 +18,7 @@ async function dialog(){
  const attendance=element('attendance');attendance.dataset.name='テスト生徒';attendance.dataset.autoExempt='false';attendance.value='---';
  const row={'日付':'2026/09/22','時間番号':'⑦','クラス':'検証クラス','種別':'授業','担当講師':'検証講師'};
  let calls=0,request=async(url,options)=>({ok:true,json:async()=>({ok:true,row}),text:async()=>JSON.stringify({ok:true,state:{}})});
- const context=vm.createContext({console,setTimeout,JSON,document:{getElementById:element,querySelectorAll:s=>s==='.generator-att-select'?[attendance]:[],querySelector:()=>attendance},
+ const context=vm.createContext({console,setTimeout,JSON,addEventListener:()=>{},document:{getElementById:element,querySelectorAll:s=>s==='.generator-att-select'?[attendance]:[],querySelector:()=>attendance},
   fetch:(...args)=>request(...args),SharedNotes:{post:async(cls,input)=>{input.value='';}},
   LessonInvitations:{selected:()=>[]},AttendanceMinutes:{value:()=>'',collect:()=>({})},
   LessonPlacement:{next:async()=>{calls++;return null;}},StaffAuth:{user:{role:'admin'}},

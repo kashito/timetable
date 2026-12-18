@@ -723,13 +723,18 @@ async function persistGeneratorAttendance(options={}){
   const context=generatorSaveContext(),savedFields={};
   const row=options.row||currentModalRow();
   const eventKey=generatorEventKey(row);
-  const attendance={};
+  const attendance=Object.create(null),baseline=JSON.parse(generatorModalSnapshot||'{}');
   document.querySelectorAll('.generator-att-select').forEach(sel=>{
     const name=String(sel.dataset.name||'').trim();
     savedFields['att:'+sel.dataset.name]=sel.value;
     savedFields['att-minutes:'+sel.dataset.name]=AttendanceMinutes.value(sel);
+    if(options.automatic){
+      if(name&&(baseline['att:'+sel.dataset.name]!==sel.value||baseline['att-minutes:'+sel.dataset.name]!==AttendanceMinutes.value(sel)))attendance[name]=sel.value||'---';
+      return;
+    }
     if(name && sel.value && sel.value!=='---' && !(sel.dataset.autoExempt==='true'&&sel.value==='免除')) attendance[name]=sel.value;
   });
+  if(options.automatic&&!Object.keys(attendance).length)return true;
   const btn=$('saveGeneratorAttendance');
   if(btn) btn.disabled=true;
   $('generatorAttendanceMsg').textContent='保存中…';
@@ -739,7 +744,7 @@ async function persistGeneratorAttendance(options={}){
     if(!eventKey || eventKey==='|||||') throw new Error('授業情報を取得できません');
     const res=await fetch('state_api.php?v='+Date.now(),{
       method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({eventKey,attendance,attendanceMinutes,attendanceTouched:true,invitedStudents:LessonInvitations.selected($('generatorInvitationPicker'))})
+      body:JSON.stringify({eventKey,attendance,attendanceMinutes,attendanceTouched:true,...(options.automatic?{mergeAttendance:true}:{invitedStudents:LessonInvitations.selected($('generatorInvitationPicker'))})})
     });
     const raw=await res.text();
     let j={};
@@ -816,8 +821,9 @@ async function populateModal(row,mode){
     ? `${row['日付']} ${row['時間番号']} 授業編集`
     : `${row['日付']} ${row['時間番号']} 授業追加`;
   $('modal').classList.remove('hidden');$('modal').setAttribute('aria-hidden','false');
-  await Promise.all([loadGeneratorOps(row),window.GeneratorExtras?GeneratorExtras.open(row,mode):Promise.resolve()]);
-  if(session===generatorModalSession)markGeneratorModalSnapshot();
+  const ops=$('generatorOps');ops.inert=mode==='edit';
+  try{await Promise.all([loadGeneratorOps(row),window.GeneratorExtras?GeneratorExtras.open(row,mode):Promise.resolve()]);}
+  finally{if(session===generatorModalSession){markGeneratorModalSnapshot();ops.inert=false;window.GeneratorExtras?.enableAuto?.();}}
 }
 function openAddModal(date,slot,room){
   populateModal(normalize({
@@ -839,10 +845,12 @@ async function openEditModal(row){
 let generatorModalSnapshot='',generatorModalSession=0,generatorSaveProgress=null;
 function generatorModalState(){const ids=['fDate','fSlot','fRoomSelect','fRoomCustom','fClassSelect','fClassCustom','fTypeSelect','fTypeCustom','fPayrollCategory','fTeacherSelect','fTeacherCustom','fSubjectSelect','fSubjectCustom','fStart','fEnd','fCreateCount','fCreateMeal','fNote','fTeacherSharedMemo','generatorRecordMemo','generatorHomework','generatorDueHomework'];const s={};ids.forEach(id=>{const e=$(id);if(e)s[id]=e.value});if(window.HomeworkItemEditor){for(const id of ['generatorHomework','generatorDueHomework'])if($(id))s[id+':refs']=JSON.stringify(HomeworkItemEditor.refs({field:$(id)}).field);}document.querySelectorAll('.generator-att-select').forEach(e=>{s['att:'+e.dataset.name]=e.value;s['att-minutes:'+e.dataset.name]=AttendanceMinutes.value(e);});document.querySelectorAll('[data-lesson-invite]').forEach(e=>s['invite:'+e.value]=e.checked);return JSON.stringify(s)}
 function markGeneratorModalSnapshot(){generatorModalSnapshot=generatorModalState()}
+function generatorFieldsChanged(match){const a=JSON.parse(generatorModalSnapshot||'{}'),b=JSON.parse(generatorModalState());return Object.keys(b).some(k=>match(k)&&a[k]!==b[k]);}
 function generatorModalHasChanges(){
   const saved=JSON.parse(generatorModalSnapshot||'{}'),current=JSON.parse(generatorModalState());
   return Object.keys(saved).length!==Object.keys(current).length||Object.keys(current).some(key=>saved[key]!==current[key]);
 }
+window.addEventListener('beforeunload',e=>{if(!$('modal').classList.contains('hidden')&&generatorModalHasChanges()){e.preventDefault();e.returnValue='';}});
 function generatorSaveContext(){return {session:generatorModalSession,source:$('fSourceKey').value};}
 function generatorSaveIsCurrent(context){return context.session===generatorModalSession&&context.source===$('fSourceKey').value&&!$('modal').classList.contains('hidden');}
 function markGeneratorFieldsSaved(values,context){
@@ -853,6 +861,7 @@ function markGeneratorFieldsSaved(values,context){
   if(!generatorModalHasChanges()&&$('formMsg').textContent.startsWith('詳細に未保存の変更があります。'))$('formMsg').textContent='';
 }
 async function requestCloseModal(){
+  await window.GeneratorExtras?.flushAuto?.();
   if(window.SharedNotes?.busy($('fTeacherSharedMemo'))){$('teacherSharedMemoMsg').textContent='共有メモを保存中です。完了後に閉じてください。';return;}
   if($('modal').classList.contains('hidden')) return;
   if(!generatorModalHasChanges()){
@@ -902,6 +911,7 @@ async function requestCloseModal(){
 }
 function closeModal(){requestCloseModal()}
 function forceCloseModal(){
+  window.GeneratorExtras?.stopAuto?.();
   generatorModalSession++;
   $('generatorSaveConfirm')?.classList.add('hidden');
   $('modal').classList.add('hidden');$('modal').setAttribute('aria-hidden','true');
@@ -923,6 +933,7 @@ function showGeneratorSaveVerification(progress){
 }
 async function saveForm(){
   if($('saveAdd').disabled)return;
+  await window.GeneratorExtras?.waitAuto?.();
   const mode=$('fMode').value;
   const source=$('fSourceKey').value;
   if(mode==='edit'&&(!generatorOpsLoaded||(window.GeneratorExtras&&!GeneratorExtras.loaded))){$('formMsg').textContent='読込に失敗しています。詳細を開き直してください。';return;}
@@ -1342,7 +1353,7 @@ $('repeatLesson').onclick=async()=>{
   catch(e){$('status').textContent='配置は保存済みです。再読み込みして確認してください。';}
 };
 $('saveTeacherSharedMemo').onclick=saveGeneratorTeacherMemo;
-$('saveGeneratorAttendance').onclick=(e)=>{e.preventDefault();e.stopPropagation();persistGeneratorAttendance();};
+$('saveGeneratorAttendance').onclick=async(e)=>{e.preventDefault();e.stopPropagation();await window.GeneratorExtras?.waitAuto?.();await persistGeneratorAttendance();window.GeneratorExtras?.resumeAuto?.();};
 $('loadExcel').onclick=importSelectedExcel;
 $('exportExcel').onclick=exportExcel;
 
@@ -1427,6 +1438,6 @@ $('excelUpload').addEventListener('change',()=>{
 loadGeneratorDailyNotes().then(n=>{generatorDailyNotes=n||{}; if(document.getElementById('grid')) render();});
 load();
 
-window.Generator={captureDisplay:captureGeneratorDisplay,verticalLayout:generatorVerticalLayout,hasDraft:()=>!$('modal').classList.contains('hidden')&&generatorModalHasChanges(),saveContext:generatorSaveContext,isCurrentSave:generatorSaveIsCurrent,markSaved:markGeneratorFieldsSaved,currentRow:currentModalRow,reload:load,render,refreshChoices,rows:()=>allRows,students:()=>studentRows,eventKey:generatorEventKey,open:openEditModal};
+window.Generator={captureDisplay:captureGeneratorDisplay,verticalLayout:generatorVerticalLayout,attendanceReady:()=>generatorOpsLoaded,saveAttendance:()=>persistGeneratorAttendance({automatic:true}),fieldsChanged:generatorFieldsChanged,hasDraft:()=>!$('modal').classList.contains('hidden')&&generatorModalHasChanges(),saveContext:generatorSaveContext,isCurrentSave:generatorSaveIsCurrent,markSaved:markGeneratorFieldsSaved,currentRow:currentModalRow,reload:load,render,refreshChoices,rows:()=>allRows,students:()=>studentRows,eventKey:generatorEventKey,open:openEditModal};
 document.addEventListener('history-window-change',render);
 })();

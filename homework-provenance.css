@@ -1,0 +1,11 @@
+.homework-assignment-meta,.recording-homework-item .homework-assignment-meta {
+ display:block;
+ margin-top:1px;
+ color:#526075;
+ font-size:.6875rem;
+ font-weight:400;
+ line-height:1.45;
+ white-space:normal;
+ overflow-wrap:anywhere;
+}
+.homework-item-row > .homework-assignment-meta {grid-column:2/-1;}

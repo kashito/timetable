@@ -210,6 +210,12 @@ if(array_key_exists('invitedStudents',$in)){
   $in['invitedStudents']=lessonValidateInvitedStudents($in['invitedStudents'],$students,$directory,$lessonDate);
 }
 if(isset($in['attendance'])){if(!is_array($in['attendance']))staffFail('出欠を確認してください。',400);$previous=readJsonStrict($stateFile)[$eventKey]['attendance']??[];foreach($in['attendance'] as $name=>$value){$before=$previous[$name]??'';if(trim((string)$value)==='未定'&&trim((string)$before)!=='未定'&&(staffCurrent()['role']??'')!=='admin')staffFail('未定としての記録は管理者のみ行えます。',403);}}
+// Detail autosave sends only rows the teacher actually changed. A blank
+// row is an explicit removal; unrelated attendance is never replaced.
+if(!empty($in['mergeAttendance'])){
+ if(!isset($in['attendance'])||!is_array($in['attendance']))staffFail('出欠を確認してください。',400);
+ foreach($in['attendance'] as $name=>$status)if(trim((string)$name)===''||!in_array($status,['---','出席','遅刻','欠席','早退','免除','その他','不明','未定'],true))staffFail('出欠を確認してください。',400);
+}
 require_once __DIR__.'/attendance_minutes.php';
 $minutesUpdates=attendanceMinutesInput($in,$in['attendance']??[]);
 $stateMutator=function($state) use($eventKey,$in,$minutesUpdates){
@@ -217,9 +223,14 @@ $stateMutator=function($state) use($eventKey,$in,$minutesUpdates){
   foreach(['publicNote','ready','attendance','attendanceTouched','teacherMemo','invitedStudents'] as $field){
     if(array_key_exists($field,$in)){
       if($field==='attendance'&&is_array($in[$field])){
-        $attendance=$in[$field];$directory=readJsonStrict(__DIR__.'/data/directory_state.json');$lessonDate=explode('|',$eventKey)[0];
+        $attendance=$in[$field];
+        if(!empty($in['mergeAttendance'])){
+          $attendance=$cur['attendance']??[];
+          foreach($in[$field] as $name=>$value){if($value==='---')unset($attendance[$name]);else $attendance[$name]=$value;}
+        }
+        $directory=readJsonStrict(__DIR__.'/data/directory_state.json');$lessonDate=explode('|',$eventKey)[0];
         foreach($cur['attendance']??[] as $name=>$value){
-          if(!array_key_exists($name,$attendance)&&!empty($directory['hiddenStudents'][$name]))$attendance[$name]=$value;
+          if(!array_key_exists($name,$attendance)&&(!isset($in['mergeAttendance'])||!array_key_exists($name,$in[$field]))&&!empty($directory['hiddenStudents'][$name]))$attendance[$name]=$value;
         }
         $previousAttendance=$cur['attendance']??[];
         foreach($attendance as $name=>$value)if(($previousAttendance[$name]??null)!==$value&&isset($cur['exemptionOverrides'][$name])){$cur['exemptionOverrides'][$name]=$value==='免除';unset($cur['exemptionUndo'][$name]);}

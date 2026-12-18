@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ja">
-<head><link rel="stylesheet" href="teacher-ng-conflicts.css?v=20261213-chip"><script defer src="teacher-ng-conflicts.js?v=20261213-chip"></script><script src="staff-auth.js?v=20261215-homework-postpone" data-staff="required"></script><script src="workspace-ui.js?v=20261106-withdrawal"></script><link rel="stylesheet" href="homework-editor.css?v=20261107-mobile-details"><script defer src="homework-editor.js?v=20261107-mobile-details"></script><script src="lesson-groups.js?v=20261212-delete-view"></script><script src="linked-schedule.js?v=20261014-resize-boundaries"></script><script src="history-window.js?v=20261212-delete-view"></script><script src="student-schedule-model.js?v=20261208-quiet-schedule"></script><script src="schedule-confirmed.js?v=20261003-teacher-status"></script>
+<head><script src="lesson-autosave.js?v=20261218"></script><link rel="stylesheet" href="teacher-ng-conflicts.css?v=20261213-chip"><script defer src="teacher-ng-conflicts.js?v=20261213-chip"></script><script src="staff-auth.js?v=20261218-assignment" data-staff="required"></script><script src="workspace-ui.js?v=20261106-withdrawal"></script><link rel="stylesheet" href="homework-editor.css?v=20261107-mobile-details"><script defer src="homework-editor.js?v=20261218-assignment"></script><script src="lesson-groups.js?v=20261212-delete-view"></script><script src="linked-schedule.js?v=20261014-resize-boundaries"></script><script src="history-window.js?v=20261212-delete-view"></script><script src="student-schedule-model.js?v=20261208-quiet-schedule"></script><script src="schedule-confirmed.js?v=20261003-teacher-status"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>講師縦2026</title>
@@ -344,7 +344,7 @@ body.teacher-vertical-page #schedule{
 </style>
 <style>.public-warning{display:inline-block;margin-left:8px;color:#dc2626!important;font-weight:950;font-size:12px}</style>
 <link rel="stylesheet" href="workspace-ui.css?v=20260912-r24"><script defer src="lesson-fixed.js?v=20261208-quiet-schedule"></script><link rel="stylesheet" href="quick-controls.css?v=20260917-r55-ready"><link rel="stylesheet" href="attendance-minutes.css?v=20261208"><script defer src="attendance-minutes.js?v=20261208"></script><script defer src="attendance-actions.js?v=20260921-unknown"></script><link rel="stylesheet" href="lesson-group.css?v=20260913-r28"><link rel="stylesheet" href="calendar-events.css?v=20260912-r17"><link rel="stylesheet" href="shared-notes.css?v=20261002-links"><script defer src="shared-note-view.js?v=20261002-links"></script><script defer src="shared-notes.js?v=20261107-mobile-details"></script><script defer src="lesson-placement.js?v=20261212-copy-conflict"></script><link rel="stylesheet" href="student-contacts.css?v=20260912-r24"><script defer src="student-contacts.js?v=20260912-r24"></script><link rel="stylesheet" href="presence.css?v=20260915-r45"><script defer src="presence.js?v=20260915-r45"></script><script defer src="staff-contacts.js?v=20260917-r55-ready"></script><script defer src="group-schedule-actions.js?v=20261212-edit-lesson"></script><link rel="stylesheet" href="lesson-detail-common.css?v=20261212-edit-lesson"><script defer src="lesson-detail-layout.js?v=20261212-edit-lesson"></script><script defer src="single-lesson-teacher.js?v=20261119"></script><link rel="stylesheet" href="teacher-todos.css?v=20261107-todo-overview"><script defer src="teacher-todo-entry.js?v=20261205-admin-todos"></script><script defer src="lesson-participant-count.js?v=20261120"></script><style>.schedule-change-note{margin:6px 0 10px;color:#526075;font-size:.8125rem;font-weight:400;line-height:1.5}</style>
-</head>
+<link rel="stylesheet" href="homework-provenance.css?v=20261218"><script defer src="homework-provenance.js?v=20261218"></script></head>
 <body data-mode="teacher" class="teacher-vertical-page">
 
 <header class="topbar">
@@ -989,6 +989,7 @@ async function applyReadyOnce(){
 let opsSaving=false;
 async function saveOpsAndClose(){
       if(opsSaving)return false;opsSaving=true;
+      await autoSave.wait();
       const saveControls=[...modal.querySelectorAll('button,input,select,textarea')].map(control=>({control,disabled:control.disabled}));
       saveControls.forEach(({control})=>control.disabled=true);
       const msg=modal.querySelector('#opsMsg');
@@ -1032,7 +1033,7 @@ async function saveOpsAndClose(){
           else if(typeof applyReady==='function') await applyReady();
           if(typeof applyCommentIndicators==='function') await applyCommentIndicators();
         }catch(uiError){ console.warn('保存後の画面更新に失敗',uiError); }
-        modal.classList.add('hidden');
+        stopOpsAutosave();modal.classList.add('hidden');
         modal.setAttribute('aria-hidden','true');
         RecordingFeedback.showSaved([...modal.querySelectorAll('.attSel')].every(x=>x.value&&x.value!=='---'),modal.querySelector('#lessonRecordMemo')?.value,modal.querySelector('#lessonHomework')?.value);
         document.dispatchEvent(new Event('lesson-recording-saved'));
@@ -1046,6 +1047,7 @@ async function saveOpsAndClose(){
     }
 
     function hideOpsWithoutSave(){
+      stopOpsAutosave();
       RecordingFeedback.consumeLink();
       const confirmBox=document.getElementById('opsSaveConfirm');
       if(confirmBox) confirmBox.classList.add('hidden');
@@ -1053,11 +1055,47 @@ async function saveOpsAndClose(){
       modal.setAttribute('aria-hidden','true');
     }
 
-    const opsFormState=()=>JSON.stringify([...modal.querySelectorAll('#opsBody textarea,#opsBody select,#opsBody input[type=checkbox],#opsBody input[type=date],#opsBody input[type=time]')].filter(e=>!e.closest('.shared-notes-list,.sc-inbox')).map(e=>[e.id||e.dataset.name,e.type==='checkbox'?e.checked:e.value]).concat([...modal.querySelectorAll('.attSel')].map(e=>['minutes:'+e.dataset.name,AttendanceMinutes.value(e)])));
-    let initialOpsFormState=opsFormState();
-    function requestOpsClose(){
+    const attendanceInputs=()=>[...modal.querySelectorAll('.attSel')];
+    const readAttendance=()=>Object.fromEntries(attendanceInputs().map(field=>[field.dataset.name,[field.value,AttendanceMinutes.value(field)]]));
+    function readRecord(){const memo=modal.querySelector('#lessonRecordMemo'),next=modal.querySelector('#lessonHomework'),due=modal.querySelector('#lessonDueHomework');
+      return {memo:memo?.value||'',homework:next?.value||'',dueHomework:due?.value||'',homeworkTaskRefs:window.HomeworkItemEditor?.refs({next,due})};
+    }
+    const otherDraft=()=>JSON.stringify([...modal.querySelectorAll('#opsBody textarea,#opsBody select,#opsBody input[type=checkbox]')]
+      .filter(e=>!e.closest('.shared-notes-list,.sc-inbox,.homework-item-editor,.att-row')&&!e.matches('#lessonRecordMemo,#lessonHomework,#lessonDueHomework'))
+      .map(e=>[e.id||e.dataset.name,e.type==='checkbox'?e.checked:e.value]));
+    let savedAttendance=readAttendance(),savedRecord=JSON.stringify(readRecord());
+    const otherBaseline=otherDraft();
+    const hasChanges=()=>JSON.stringify(readAttendance())!==JSON.stringify(savedAttendance)||JSON.stringify(readRecord())!==savedRecord||otherDraft()!==otherBaseline;
+    const active=()=>!modal.classList.contains('hidden')&&modal.dataset.currentKey===key&&!detailLoadFailed&&!opsSaving;
+    const autoSave=LessonAutosave.create({active,changed:()=>JSON.stringify(readAttendance())!==JSON.stringify(savedAttendance)||JSON.stringify(readRecord())!==savedRecord,status:text=>{modal.querySelector('#opsMsg').textContent=text;},save:async()=>{
+      const submittedAttendance=readAttendance(),edits=Object.create(null);
+      for(const field of attendanceInputs()){const name=field.dataset.name;if(JSON.stringify(savedAttendance[name])===JSON.stringify(submittedAttendance[name]))continue;edits[name]=field.value||'---';}
+      const eventKey=modal.dataset.currentKey;
+      if(Object.keys(edits).length){
+        const attendanceMinutes=AttendanceMinutes.collect(attendanceInputs(),edits);
+        await SharedClassState.save(eventKey,{attendance:edits,attendanceMinutes,attendanceTouched:true,mergeAttendance:true});
+        savedAttendance=submittedAttendance;
+        if(typeof applyReadyOnce==='function')void applyReadyOnce().catch(error=>console.warn(error));
+      }
+      if(!active())return;
+      const next=readRecord(),snapshot=JSON.stringify(next);
+      if(snapshot!==savedRecord){
+        lessonRecord=await saveLessonRecord({eventKey,...next,expectedRevision:lessonRecord._revision||'',date:cardDate,slot:cardSlot,className:modal.dataset.currentClass||cls,teacher:teacherAssignment.teacher,room:cardRoom,subject:cardSubject});
+        savedRecord=snapshot;
+      }
+    }});
+    modal._stopOpsAutosave?.();
+    const unwatch=LessonAutosave.watch(modal,'.attSel,[data-att-minutes],#lessonRecordMemo,#lessonHomework,#lessonDueHomework',(_e,delay)=>autoSave.schedule(delay));
+    const composition=e=>{if(e.target.matches('.homework-item-text'))autoSave.schedule();};
+    modal.addEventListener('compositionend',composition);
+    const unload=e=>{if(!modal.classList.contains('hidden')&&hasChanges()){e.preventDefault();e.returnValue='';}};
+    window.addEventListener('beforeunload',unload);
+    function stopOpsAutosave(){autoSave.stop();unwatch();modal.removeEventListener('compositionend',composition);window.removeEventListener('beforeunload',unload);}
+    modal._stopOpsAutosave=stopOpsAutosave;
+    async function requestOpsClose(){
       if(SharedNotes.busy(memoInput)){memoMsg.textContent='共有メモを保存中です。完了後に閉じてください。';return;}
-      if(opsFormState()===initialOpsFormState){hideOpsWithoutSave();return;}
+      if(!detailLoadFailed)await autoSave.flush();
+      if(!hasChanges()){hideOpsWithoutSave();return;}
       let box=document.getElementById('opsSaveConfirm');
       if(!box){
         box=document.createElement('div');
@@ -1093,7 +1131,7 @@ async function saveOpsAndClose(){
     if(saveBtn) saveBtn.onclick=async e=>{ e.preventDefault();e.stopPropagation(); await saveOpsAndClose(); };
     const closeBtn=modal.querySelector('#opsClose');
     if(closeBtn) closeBtn.onclick=e=>{ e.preventDefault();e.stopPropagation(); requestOpsClose(); };
-    modal.onclick=e=>{if(e.target.closest('[data-back-notices]')&&opsFormState()!==initialOpsFormState&&!confirm('未保存の変更があります。保存せずお知らせに戻りますか？')){e.preventDefault();return;} if(e.target===modal){ e.preventDefault(); requestOpsClose(); } };
+    modal.onclick=e=>{if(e.target.closest('[data-back-notices]')&&hasChanges()&&!confirm('未保存の変更があります。保存せずお知らせに戻りますか？')){e.preventDefault();return;} if(e.target===modal){ e.preventDefault(); requestOpsClose(); } };
   }
 
   function bind(){

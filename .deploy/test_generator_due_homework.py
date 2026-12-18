@@ -1,5 +1,6 @@
 """Report homework due dates via the authenticated generator endpoint."""
 import unittest
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 import test_lesson_creation as fixture
 
@@ -42,7 +43,7 @@ class GeneratorDueHomeworkTests(unittest.TestCase):
         self.assertEqual(status, 200, data)
         self.assertEqual(before, (self.root/'data'/'lesson_records.json').read_bytes())
         self.assertEqual(set(data['days']), {'2026-10-12','2026-10-13','2026-10-20'})
-        self.assertEqual(data['days']['2026-10-12'], [dict(className='検証クラス', text='別日に提出', dueTime='18:30', explicit=True)])
+        self.assertEqual(data['days']['2026-10-12'], [dict(className='検証クラス', text='別日に提出', dueTime='18:30', explicit=True, assignmentSources=[dict(teachers=[], assignedOn='', lessonOn='2026-10-06')])])
         self.assertCountEqual([r['text'] for r in data['days']['2026-10-13']], ['前の授業で課した課題', 'この授業までに予習'])
         self.assertEqual([r['text'] for r in data['days']['2026-10-20']], ['次の授業の課題'])
         self.assertNotIn('出してはいけないカルテ', str(data))
@@ -74,6 +75,9 @@ class GeneratorDueHomeworkTests(unittest.TestCase):
         refs = saved['record']['homeworkTaskRefs']
         self.assertNotIn('assignedBy', refs['next'][0])
         self.assertEqual(refs['next'][1]['assignedBy'], ['検証teacher'])
+        today = datetime.now(timezone(timedelta(hours=9))).date().isoformat()
+        self.assertEqual(refs['next'][1]['assignedOn'], today)
+        self.assertNotIn('assignedOn', refs['next'][0])
         self.assertEqual(refs['due'][0]['assignedBy'], ['検証teacher'])
         status, saved = self.request('lesson_record_api.php', dict(eventKey=key,
             memo='別の先生がカルテを編集', homework='旧宿題\n次回の課題'), csrf=self.csrf)
@@ -83,6 +87,11 @@ class GeneratorDueHomeworkTests(unittest.TestCase):
         items = {i['text']: i for day in summary['days'].values() for i in day}
         self.assertEqual(items['次回の課題']['assignedBy'], ['検証teacher'])
         self.assertEqual(items['次回の課題']['dueTime'], '19:00')
+        self.assertEqual(items['次回の課題']['assignmentSources'],
+                         [dict(teachers=['検証teacher'], assignedOn=today, lessonOn=prior['日付'])])
+        public = self.request('lesson_record_api.php?action=homework', client=self.client())[1]
+        self.assertNotIn('assignmentSources', str(public))
+        self.assertNotIn('assignedOn', str(public))
         self.assertEqual(items['この日までに提出']['assignedBy'], ['検証teacher'])
         self.assertNotIn('assignedBy', items['旧宿題'])
         self.assertNotIn('assignedBy', str(self.request('lesson_record_api.php?action=homework', client=self.client())[1]))
@@ -104,7 +113,8 @@ class GeneratorDueHomeworkTests(unittest.TestCase):
         code, summary = self.request('lesson_record_api.php?action=generator_due_homework')
         self.assertEqual(code, 200, summary)
         self.assertEqual(summary['days']['2026-09-25'], [dict(className='検証クラス', text='連結の宿題',
-            dueTime='', explicit=False, assignedBy=['検証teacher'])])
+            dueTime='', explicit=False, assignedBy=['検証teacher'],
+            assignmentSources=[dict(teachers=['検証teacher'], assignedOn=datetime.now(timezone(timedelta(hours=9))).date().isoformat(), lessonOn='2026-09-25')])])
 
 if __name__ == '__main__':
     unittest.main()

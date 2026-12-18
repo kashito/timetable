@@ -64,6 +64,9 @@ function previousHomework(box,j,key,current){
   const text=Workspace.esc(item.text)+(item.dueDate?'<small>期限：'+Workspace.esc(item.dueDate+(item.dueTime?' '+item.dueTime+'（日本時間）':''))+'</small>':'');
   const label=document.createElement(item.postponed?'div':'label');label.className='recording-homework-item'+(item.checked?' is-checked':'');
   label.innerHTML=(item.postponed?'':'<input type="checkbox" '+(item.checked?'checked ':'')+'data-homework-task="'+Workspace.esc(item.id)+'" data-homework-canonical="'+Workspace.esc(item.id)+'" aria-label="'+Workspace.esc(item.text)+'の授業・解説が完了">')+'<span>'+text+'</span>';
+  for(const description of window.HomeworkProvenance?.labels(item.assignmentSources)||[]){
+   const meta=document.createElement('small');meta.className='homework-assignment-meta';meta.textContent=description;label.querySelector('span').append(meta);
+  }
   row.append(label);
   const input=label.querySelector('input');
   if(input){input.oninput=event=>event.stopPropagation();input.onchange=event=>{event.stopPropagation();save(item,{checked:input.checked},input);};}

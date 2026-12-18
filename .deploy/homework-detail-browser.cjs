@@ -43,7 +43,7 @@ async function boundary(context,{linked=false,student=false,overdue=false,shared
    if(file==='lesson_record_api.php'){
     if(body){records[body.eventKey]={...(records[body.eventKey]||{}),...body};}
     let publicRecords=JSON.parse(JSON.stringify(records));if(linked)for(const r of schedule.slice(1,3))publicRecords[key(r)]={homework:records[group.key].homework,dueHomework:records[group.key].dueHomework};
-    data=u.searchParams.get('action')==='previous_homework'?{ok:true,date:'2026-10-06',endTime:'14:10',items:[{id:'hw_fixture',text:'前回の宿題',checked:false}],serverNow:now}:u.searchParams.get('action')==='homework'?{ok:true,records:publicRecords}:{ok:true,record:records[u.searchParams.get('key')]||{}};
+    data=u.searchParams.get('action')==='previous_homework'?{ok:true,date:'2026-10-06',endTime:'14:10',items:[{id:'hw_fixture',text:'前回の宿題',checked:false,assignmentSources:[{teachers:['出題講師'],assignedOn:'2026-10-05',lessonOn:'2026-10-06'}]}],serverNow:now}:u.searchParams.get('action')==='homework'?{ok:true,records:publicRecords}:{ok:true,record:records[u.searchParams.get('key')]||{}};
    }
    if(file==='state_api.php'){if(body)states[body.eventKey]=body;data={ok:true,state:body?states[body.eventKey]:states};}
    return route.fulfill({json:data});
@@ -54,13 +54,14 @@ async function boundary(context,{linked=false,student=false,overdue=false,shared
  return {posts,records,completion};
 }
 module.exports={boundary};
-if(require.main===module)(async()=>{const browser=await chromium.launch({channel:'msedge',headless:true});try{
+if(require.main===module)(async()=>{const browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,headless:true,args:['--no-sandbox']}:{channel:'msedge',headless:true});try{
  for(const mobile of [false,true]){
   for(const entry of ['vertical','whole','linked']){const linked=entry==='linked';
    const context=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1280,height:1000},timezoneId:'Asia/Tokyo',isMobile:mobile,hasTouch:mobile});const page=await context.newPage(),errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('PAGE ERROR',e.stack);});page.on('console',m=>{if(m.type()==='error')console.error('CONSOLE',m.text());});await page.clock.setFixedTime(new Date(now));
    const fixtures=await boundary(context,{linked});
    await page.goto(linked?'https://test.local/lesson_group.html?id='+group.id:'https://test.local/'+(entry==='whole'?'teacher2026summer.html':'teacher2026summer_vertical.html')+'?teacher='+encodeURIComponent('検証講師'));
    if(!linked){await page.locator('#schedule .event[data-date="2026-10-07"]').first().waitFor();await page.locator('#schedule .event[data-date="2026-10-07"]').first().click();await page.locator('#teacherOpsModal:not(.hidden)').waitFor();}
+   await page.locator('.recording-homework-item .homework-assignment-meta').getByText('出題：2026/10/05　出題講師',{exact:true}).waitFor();
    const field=page.locator(linked?'#groupDueHomework':'#lessonDueHomework');await field.waitFor({state:'attached'});await page.waitForFunction(id=>!!document.getElementById(id)?._homeworkItems,linked?'groupDueHomework':'lessonDueHomework');
    await field.evaluate(e=>e._homeworkItems.root.dataset.dueEditor='1');const editor=page.locator('[data-due-editor]');await editor.locator('.homework-item-text').first().fill('追加の予習');
    if(!linked)await page.locator('.teacher-ops-panel').evaluate(e=>{e.scrollTop=0;e.querySelector('#opsBody').scrollTop=0;});await page.screenshot({path:path.join(root,'..',`detail-${entry}-${mobile?'mobile':'desktop'}.png`),fullPage:linked});

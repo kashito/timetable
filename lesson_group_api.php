@@ -60,4 +60,4 @@ foreach($rows as $r){$k=canonicalLessonKey(policyKey($r));$state=$states[$k]??[]
  if($attendance)$state['attendanceTouched']=true;if(array_key_exists('ready',$in))$state['ready']=(bool)$in['ready'];if($hasNote||$hasInvited||$attendance||array_key_exists('ready',$in)){$state['updatedAt']=date('c');$state['updatedBy']=$actor['name'];$states[$k]=$state;}
 }
 $writes=[$dir.'/lesson_records.json'=>$records,$dir.'/class_state.json'=>$states];if($hasNote)$writes[$dir.'/edited_lessons.json']=$edits;
-if(!safeDataTransaction($writes))staffFail('保存できません',500);echo json_encode(['ok'=>true],JSON_UNESCAPED_UNICODE);
+if(!safeDataTransaction($writes))staffFail('保存できません',500);echo json_encode(['ok'=>true,'version'=>lgVersion($g,$rows,commonGroupRecord($g,$records,$rows),$states),'updatedAt'=>$record['updatedAt']],JSON_UNESCAPED_UNICODE);

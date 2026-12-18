@@ -1,5 +1,6 @@
 (()=>{
   const list=document.getElementById('generatorAttendanceList');
+  const automatic=()=>!!(window.LessonAutosave||document.getElementById('groupContent'));
   if(list)new MutationObserver(()=>{
     const message=list.parentElement.querySelector('[data-attendance-bulk-message]');
     if(message)message.textContent='';
@@ -16,7 +17,7 @@
     }
     const message=button.parentElement.querySelector('[data-attendance-bulk-message]');
     if(message)message.textContent=controls.length
-      ? `${controls.length}人を${value}にしました。保存ボタンで確定してください。`
+      ? `${controls.length}人を${value}にしました。${automatic()?'自動保存します。':'保存ボタンで確定してください。'}`
       : unknown?'未入力の生徒はいません。記録済みの出欠は変更していません。':'出席を選択できる生徒がいません。';
   });
 })();
@@ -38,7 +39,7 @@
    if(!button.isConnected||JSON.stringify(paramsFor(button))!==identity||controls.some((s,i)=>!s.isConnected||s.disabled||s.value!==values[i])){message.textContent='読み込み中に画面や出欠が変わったため、コピーを中止しました。';return;}
    if(!j.found){message.textContent=j.message;return;}
    let copied=0,skipped=0;for(const s of controls){const name=s.dataset.name||s.dataset.groupAttendance||s.dataset.attName,v=j.attendance[name];if(s.value==='免除'||s.dataset.currentExempt==='true'){skipped++;continue;}if(v&&[...s.options].some(o=>o.value===v)){s.value=v;s.dataset.autoExempt='false';s.dispatchEvent(new Event('change',{bubbles:true}));copied++;}}
-   message.textContent=copied?`${j.source.date} ${j.source.slot}の出欠を${copied}人に反映しました。${skipped?'免除中の生徒は変更していません。':''}内容を確認して保存してください。`:`${j.source.slot}にコピーできる出欠記録がありません。出欠は変更していません。`;
+   message.textContent=copied?`${j.source.date} ${j.source.slot}の出欠を${copied}人に反映しました。${skipped?'免除中の生徒は変更していません。':''}${(window.LessonAutosave||document.getElementById('groupContent'))?'自動保存します。':'内容を確認して保存してください。'}`:`${j.source.slot}にコピーできる出欠記録がありません。出欠は変更していません。`;
   }catch(e){message.textContent=e.message+' 出欠は変更していません。';}finally{if(button.isConnected)button.disabled=false;}
  });
 })();
