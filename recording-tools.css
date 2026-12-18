@@ -14,3 +14,5 @@
 #homeworkStudentDialog{max-width:min(420px,calc(100vw - 36px));border:1px solid #93b4d8;border-radius:12px;padding:18px;color:#153553;background:#fff}#homeworkStudentDialog::backdrop{background:#10263b80}#homeworkStudentDialog select{max-width:100%;min-height:44px}#homeworkStudentDialog button{min-height:44px;padding:8px 12px;border:1px solid #9ab5cf;border-radius:8px;background:#eff6ff;color:#153553}#homeworkStudentDialog [role=status]{color:#a12828}
 
 .recording-homework-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:6px;margin:4px 0}.recording-homework-move{min-height:40px;white-space:nowrap;align-self:center}.recording-homework-item small{display:block}.recording-homework-postponed{margin:10px 0;border-top:1px solid #aac4e2;padding-top:8px}.recording-homework-postponed summary{font-weight:700;cursor:pointer}.recording-previous [hidden]{display:none!important}
+
+.recording-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 8px}.recording-actions .recording-tbd{margin:0}.recording-actions .recording-save{padding:5px 11px;font-size:12px}.recording-save-result{font-size:12px;color:#475569}

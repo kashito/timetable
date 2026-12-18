@@ -1,12 +1,42 @@
 (()=>{'use strict';
 const fields='#groupMemo,#groupHomework,#lessonRecordMemo,#lessonHomework,#generatorRecordMemo,#generatorHomework,.editBox .editMemo,.editBox .editHomework',attendance='.attSel,.generator-att-select,[data-group-attendance],[data-att-row]';
+const karteActions=new WeakMap();
 const statusNames={'欠席':'absent','遅刻':'late','免除':'exempt','不明':'unknown','未定':'pending'};
+function makePending(field){
+ field.dataset.tbdButton='1';const button=document.createElement('button');button.type='button';button.className='ws-button recording-tbd';button.textContent='未定にする';
+ button.onclick=()=>{if(field.disabled)return;if(field.value.trim()&&field.value.trim()!=='未定'&&!confirm('入力中の内容を「未定」に置き換えますか？'))return;field.value='未定';field.dispatchEvent(new Event('input',{bubbles:true}));};
+ return button;
+}
 function decorate(){
  repairGroup();
  const admin=StaffAuth.user?.role==='admin';
  for(const field of document.querySelectorAll(fields)){
-  if(admin&&!field.dataset.tbdButton){field.dataset.tbdButton='1';const b=document.createElement('button');b.type='button';b.className='ws-button recording-tbd';b.textContent='未定にする';b.onclick=()=>{if(field.disabled)return;if(field.value.trim()&&field.value.trim()!=='未定'&&!confirm('入力中の内容を「未定」に置き換えますか？'))return;field.value='未定';field.dispatchEvent(new Event('input',{bubbles:true}));};field.after(b);}
-  const button=field.nextElementSibling;if(button?.classList.contains('recording-tbd')&&button.disabled!==field.disabled)button.disabled=field.disabled;
+  const isKarte=field.matches('#groupMemo,#lessonRecordMemo,#generatorRecordMemo,.editBox .editMemo');
+  const existingSave=isKarte&&field.closest('.editBox')?.querySelector('.editSaveBtn');
+  if(isKarte&&(field._saveKarte||existingSave)){
+   let actions=karteActions.get(field);
+   if(!actions?.isConnected){const sibling=field.nextElementSibling,pending=sibling?.classList.contains('recording-tbd')?sibling:null;actions=document.createElement('div');actions.className='recording-actions';field.after(actions);karteActions.set(field,actions);if(pending)actions.append(pending);}
+   let save=actions.querySelector('.recording-save,.editSaveBtn');
+   if(!save&&existingSave){save=existingSave;actions.append(save);}
+   else if(!save){
+    save=document.createElement('button');save.type='button';save.className='ws-button recording-save';save.textContent='保存';save.setAttribute('aria-label','この授業のカルテを保存');
+    const result=document.createElement('span');result.className='recording-save-result';result.setAttribute('role','status');
+    save.onclick=async()=>{
+     if(field.disabled||!field.isConnected||save.dataset.saving)return;
+     const memo=field.value;save.dataset.saving='1';save.disabled=true;result.textContent='保存中…';
+     try{const saved=await field._saveKarte();if(field.isConnected)result.textContent=saved?(field.value.trim()===memo.trim()?'保存しました':'新しい入力があります。保存状況をご確認ください。'):'保存できませんでした。入力は残っています。';}
+     catch(_){if(field.isConnected)result.textContent='保存できませんでした。入力は残っています。';}
+     finally{delete save.dataset.saving;save.disabled=field.disabled;}
+    };
+    actions.append(save,result);
+   }
+   if(!existingSave&&save.disabled!==(field.disabled||!!save.dataset.saving))save.disabled=field.disabled||!!save.dataset.saving;
+   if(admin&&!field.dataset.tbdButton)actions.insertBefore(makePending(field),actions.querySelector('.recording-save-result'));
+   const pending=actions.querySelector('.recording-tbd');if(pending&&pending.disabled!==field.disabled)pending.disabled=field.disabled;
+  }else{
+   if(admin&&!field.dataset.tbdButton)field.after(makePending(field));
+   const pending=field.nextElementSibling;if(pending?.classList.contains('recording-tbd')&&pending.disabled!==field.disabled)pending.disabled=field.disabled;
+  }
   field.classList.toggle('recording-pending',field.value.trim()==='未定');
  }
  for(const field of document.querySelectorAll(attendance)){
@@ -19,7 +49,7 @@ function decorate(){
 function repairGroup(){
  const root=document.getElementById('groupRecordSection'),bar=document.querySelector('.group-savebar'),del=document.getElementById('groupDelete');if(bar&&del&&bar.firstElementChild!==del)bar.prepend(del);
  if(!root)return;const top=document.querySelector('#groupContent > .lesson-detail-shortcuts');let links=top||root.querySelector('.group-record-links');if(!links){links=document.createElement('div');links.className='group-record-links';(root.querySelector('.group-section-title')||root.firstElementChild).after(links);}
- for(const [id,label] of [['groupTests',top?'テストの成績を記入':'成績・テスト結果入力'],['groupRecords',top?'この授業のカルテを見る':'この授業のカルテ一覧']]){const a=document.getElementById(id);if(!a)continue;if(a.parentElement!==links)links.append(a);a.classList.add('ws-button');if(a.textContent!==label)a.textContent=label;if(id==='groupTests'){const href='test_results.html?new=1&key='+encodeURIComponent('GROUP:'+new URLSearchParams(location.search).get('id'));if(a.getAttribute('href')!==href)a.setAttribute('href',href);}}
+ for(const [id,label] of [['groupTests',top?'テストの成績を記入':'成績・テスト結果入力'],['groupRecords',top?'カルテ履歴を見る':'この授業のカルテ一覧']]){const a=document.getElementById(id);if(!a)continue;if(a.parentElement!==links)links.append(a);a.classList.add('ws-button');if(a.textContent!==label)a.textContent=label;if(id==='groupTests'){const href='test_results.html?new=1&key='+encodeURIComponent('GROUP:'+new URLSearchParams(location.search).get('id'));if(a.getAttribute('href')!==href)a.setAttribute('href',href);}}
  const build=document.querySelector('.group-build');if(build&&build.textContent!=='更新版 r56')build.textContent='更新版 r56';
 }
 function previousMeta(j){if(!j.date)return '前回の授業はありません。';const date=new Date(j.date+'T00:00:00Z'),weekday=['日','月','火','水','木','金','土'][date.getUTCDay()];return j.date+'（'+weekday+'）'+(j.endTime?' '+j.endTime+'終了':'');}

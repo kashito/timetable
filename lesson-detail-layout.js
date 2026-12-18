@@ -1,12 +1,17 @@
 (()=>{'use strict';
 const $=(root,selector)=>root.querySelector(selector);
 const linksState=new WeakMap(),generatorPlacement=new WeakMap();
+function currentKarte(scope){
+ const button=document.createElement('button');button.type='button';button.className='ws-button lesson-current-karte';button.textContent='今回のカルテを書く';
+ button.onclick=()=>{const field=$(scope,'#lessonRecordMemo,#groupMemo,#generatorRecordMemo');if(!field)return;const card=field.closest('.lesson-detail-karte')||field;card.scrollIntoView({block:'start'});field.focus({preventScroll:true});};
+ return button;
+}
 function shortcuts(scope,anchor,recordLink,key){
  if(!scope||!anchor||!recordLink||!key)return;
  let nav=linksState.get(scope);
  if(!nav||!nav.isConnected){nav=document.createElement('nav');nav.className='lesson-detail-shortcuts';nav.setAttribute('aria-label','この授業のショートカット');anchor.after(nav);linksState.set(scope,nav);}
  const score=document.createElement('a');score.href='test_results.html?new=1&key='+encodeURIComponent(key);score.textContent='テストの成績を記入';
- recordLink.textContent='この授業のカルテを見る';recordLink.classList.add('ws-button');score.className='ws-button';nav.replaceChildren(recordLink,score);nav.hidden=false;
+ recordLink.textContent='カルテ履歴を見る';recordLink.classList.add('ws-button');score.className='ws-button';nav.replaceChildren(currentKarte(scope),recordLink,score);nav.hidden=false;
 }
 function placementFold(title){
  const fold=document.createElement('details'),summary=document.createElement('summary');summary.textContent=title;fold.className='ws-panel lesson-detail-placement';fold.append(summary);return fold;
@@ -34,7 +39,7 @@ function fieldParts(field){
  if(editor)nodes.push(editor);
  // Helpers may mount before this script on a slow connection. Move the existing
  // nodes with their field rather than recreating controls or losing listeners.
- for(let node=field.nextElementSibling;node&&(node===editor||node.classList.contains('recording-tbd')||node.classList.contains('group-field-help'));node=node.nextElementSibling){if(!nodes.includes(node))nodes.push(node);}
+ for(let node=field.nextElementSibling;node&&(node===editor||node.matches('.recording-tbd,.recording-actions')||node.classList.contains('group-field-help'));node=node.nextElementSibling){if(!nodes.includes(node))nodes.push(node);}
  // Keep an already-created homework editor attached to its backing field.
  const label=field.closest('label')||field.parentElement.querySelector('label[for="'+field.id+'"]');
  if(label){if(label.contains(field))label.before(field);label.remove();}
@@ -96,7 +101,7 @@ function group(){
  const content=document.getElementById('groupContent'),links=record.querySelector('.group-record-links'),karte=document.getElementById('groupRecords'),score=document.getElementById('groupTests');
  if(content&&links&&karte&&score){
   links.classList.add('lesson-detail-shortcuts');links.setAttribute('role','navigation');links.setAttribute('aria-label','この授業のショートカット');
-  karte.textContent='この授業のカルテを見る';score.textContent='テストの成績を記入';links.prepend(karte);const edit=document.getElementById('groupEditSchedule');if(edit){edit.classList.add('lesson-detail-edit');links.append(edit);}content.prepend(links);
+  karte.textContent='カルテ履歴を見る';score.textContent='テストの成績を記入';links.prepend(currentKarte(content),karte);const edit=document.getElementById('groupEditSchedule');if(edit){edit.classList.add('lesson-detail-edit');links.append(edit);}content.prepend(links);
  }
  const extend=document.getElementById('groupExtend'),lengthen=document.getElementById('groupLengthen');
  if(links&&extend&&lengthen){

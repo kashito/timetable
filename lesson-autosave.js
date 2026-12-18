@@ -17,7 +17,7 @@ function create({active, changed, save, status=()=>{}}){
   if(requeue&&ok&&enabled){requeue=false;schedule(0);}else requeue=false;
   return ok;
  }
- return {schedule,flush,cancel,async wait(){cancel();if(running)await running;cancel();},stop(){enabled=false;cancel();}};
+ return {schedule,flush,async saveNow(){if(running&&!await running)return false;return flush();},cancel,async wait(){cancel();if(running)await running;cancel();},stop(){enabled=false;cancel();}};
 }
 function watch(root,selector,change){
  const handle=e=>{

@@ -43,7 +43,7 @@ async function boundary(context,{linked=false,student=false,overdue=false,shared
    if(file==='lesson_record_api.php'){
     if(body){records[body.eventKey]={...(records[body.eventKey]||{}),...body};}
     let publicRecords=JSON.parse(JSON.stringify(records));if(linked)for(const r of schedule.slice(1,3))publicRecords[key(r)]={homework:records[group.key].homework,dueHomework:records[group.key].dueHomework};
-    data=u.searchParams.get('action')==='previous_homework'?{ok:true,date:'2026-10-06',endTime:'14:10',items:[{id:'hw_fixture',text:'前回の宿題',checked:false,assignmentSources:[{teachers:['出題講師'],assignedOn:'2026-10-05',lessonOn:'2026-10-06'}]}],serverNow:now}:u.searchParams.get('action')==='homework'?{ok:true,records:publicRecords}:{ok:true,record:records[u.searchParams.get('key')]||{}};
+    data=u.searchParams.get('action')==='previous_homework'?{ok:true,date:'2026-10-06',endTime:'14:10',items:[{id:'hw_fixture',text:'前回の宿題',checked:false,assignmentSources:[{teachers:['出題講師'],assignedOn:'2026-10-05',lessonOn:'2026-10-06'}]}],serverNow:now}:u.searchParams.get('action')==='homework'?{ok:true,records:publicRecords}:{ok:true,record:records[body?.eventKey||u.searchParams.get('key')]||{}};
    }
    if(file==='state_api.php'){if(body)states[body.eventKey]=body;data={ok:true,state:body?states[body.eventKey]:states};}
    return route.fulfill({json:data});

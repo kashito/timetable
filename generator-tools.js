@@ -60,6 +60,7 @@ function enableAuto(){
   if(Generator.isCurrentSave(context)&&Generator.fieldsChanged(recordField))await save(current,true);
  }});
 }
+$('generatorRecordMemo')._saveKarte=()=>auto?.saveNow()??false;
 LessonAutosave.watch($('generatorOps'),'.generator-att-select,[data-att-minutes],#generatorRecordMemo,#generatorHomework,#generatorDueHomework',(_e,delay)=>auto?.schedule(delay));
 $('generatorOps').addEventListener('compositionend',e=>{if(e.target.matches('.homework-item-text'))auto?.schedule();});
 window.GeneratorExtras={enableAuto,resumeAuto:()=>auto?.schedule(),stopAuto:()=>{auto?.stop();auto=null;},flushAuto:()=>auto?.flush(),waitAuto:()=>auto?.wait(),get loaded(){return loaded;},refresh,matches,open,save,showRoom:room=>!$('generatorRoomFilter').value||room===($('generatorRoomFilter').value==='__UNSET__'?'':$('generatorRoomFilter').value)};

@@ -25,14 +25,21 @@ const start=async(browser,width,entry)=>{
   }
   const scope=page.locator(linked?'#groupContent':generator?'#modal':'#teacherOpsModal');
   const nav=scope.getByRole('navigation',{name:'この授業のショートカット'});await nav.waitFor();
-  const record=nav.getByRole('link',{name:'この授業のカルテを見る'}),score=nav.getByRole('link',{name:'テストの成績を記入'});
+  const record=nav.getByRole('link',{name:'カルテ履歴を見る'}),score=nav.getByRole('link',{name:'テストの成績を記入'});
   assert.equal(await nav.locator('a').count(),2);
+  const write=nav.getByRole('button',{name:'今回のカルテを書く'});
+  const activeMemo=scope.locator(linked?'#groupMemo':generator?'#generatorRecordMemo':'#lessonRecordMemo');
+  await write.click();
+  await activeMemo.evaluate(el=>{if(document.activeElement!==el)throw Error('current lesson field is not focused');});
+  assert.equal(await activeMemo.inputValue(),linked?'共通カルテ':'授業カルテ');
+  assert(!page.url().includes('lesson_records.html'),'writing stays on the current lesson');
+  await page.evaluate(()=>window.scrollTo(0,0));
   const recordUrl=new URL(await record.getAttribute('href'),page.url());assert.equal(recordUrl.pathname,'/lesson_records.html');assert.equal(recordUrl.searchParams.get('class'),'検証クラス');assert.equal(recordUrl.searchParams.get('subject'),'英語');
   const scoreUrl=new URL(await score.getAttribute('href'),page.url());assert.equal(scoreUrl.pathname,'/test_results.html');assert.equal(scoreUrl.searchParams.get('new'),'1');
   const expectedKey=linked?'GROUP:'+groupId:generator?await page.evaluate(()=>Generator.eventKey(Generator.rows().find(r=>r['日付'].replaceAll('/','-')==='2026-10-07'))):await scope.getAttribute('data-current-key');
   assert.equal(scoreUrl.searchParams.get('key'),expectedKey);
   await record.focus();await page.keyboard.press('Tab');assert.equal(await score.evaluate(el=>el===document.activeElement),true);
-  const geometry=await nav.evaluate(el=>{const r=el.getBoundingClientRect(),a=[...el.querySelectorAll('a')];return {bottom:r.bottom,left:r.left,right:r.right,top:r.top,inner:innerWidth,taps:a.map(x=>x.getBoundingClientRect().height),before:a.every(x=>!!(x.compareDocumentPosition(document.querySelector('.group-main-column'))&Node.DOCUMENT_POSITION_FOLLOWING))};});
+  const geometry=await nav.evaluate(el=>{const r=el.getBoundingClientRect(),a=[...el.querySelectorAll('a,.lesson-current-karte')];return {bottom:r.bottom,left:r.left,right:r.right,top:r.top,inner:innerWidth,taps:a.map(x=>x.getBoundingClientRect().height),before:a.every(x=>!!(x.compareDocumentPosition(document.querySelector('.group-main-column'))&Node.DOCUMENT_POSITION_FOLLOWING))};});
   assert(geometry.bottom<450&&geometry.left>=0&&geometry.right<=geometry.inner+1&&geometry.taps.every(n=>n>=44)&&geometry.before,JSON.stringify(geometry));
   const headings=await scope.locator('.group-main-column .lesson-detail-heading').evaluateAll(nodes=>nodes.map(el=>el.lastElementChild.textContent));
   assert.deepEqual(headings,titles);
