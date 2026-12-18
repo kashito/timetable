@@ -80,3 +80,34 @@
 .lesson-detail-add-periods{margin:0 0 12px}.lesson-detail-add-periods[hidden]{display:none!important}
 .lesson-detail-add-periods>summary.ws-button{display:inline-flex!important;align-items:center;min-height:44px;cursor:pointer}
 .lesson-detail-add-periods .group-link-buttons{padding:8px 0;display:flex;flex-wrap:wrap;gap:8px}
+
+/* Course subjects chosen during a lesson, without changing its scheduled name. */
+.lesson-subject-tabs{margin:0 0 12px;padding:12px 16px;background:#f5f9fc;border:1px solid #cad9e6;border-radius:12px;color:#20354a;min-width:0;max-width:100%;box-sizing:border-box}
+.lesson-subject-tabs[hidden],.lesson-subject-tabs [hidden]{display:none!important}
+.lesson-subject-head,.lesson-subject-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.lesson-subject-tablist{display:flex;gap:6px;flex-wrap:wrap;align-items:center;min-width:0}
+.lesson-subject-tablist .ws-button{min-height:38px;box-sizing:border-box;overflow-wrap:anywhere}
+.lesson-subject-tablist [aria-selected="true"]{background:#174e77;color:#fff;border-color:#174e77}
+.lesson-subject-actions .ws-button:focus-visible,.lesson-subject-tablist .ws-button:focus-visible{outline:2px solid #126eb8;outline-offset:2px}
+.lesson-subject-status,.lesson-subject-help{font-size:13px;color:#425c73;margin:8px 0 0;overflow-wrap:anywhere}
+.lesson-subject-status:empty,.lesson-subject-help:empty{display:none}
+.lesson-subject-status.error{color:#9b2828}
+.lesson-subject-form,.lesson-subject-panel{margin-top:10px;border-top:1px solid #cedde9;padding:10px 0 0;min-width:0}
+.lesson-subject-form>*{margin:0 8px 8px 0}
+.lesson-subject-form input,.lesson-subject-form select{font:inherit;box-sizing:border-box;max-width:100%;padding:8px;border:1px solid #b3c8d8;border-radius:7px}
+.lesson-subject-panel h3{margin:0;overflow-wrap:anywhere}
+.lesson-subject-editor{display:grid;gap:10px;margin:12px 0;min-width:0}
+.lesson-subject-editor label{display:grid;gap:5px;font-weight:650;min-width:0}
+.lesson-subject-editor textarea{display:block;resize:vertical;width:100%;max-width:100%;box-sizing:border-box;padding:8px;border:1px solid #aec4d5;border-radius:7px;font:16px/1.5 system-ui;background:#fff;color:#20354a}
+.lesson-subject-history{margin-top:10px;padding:9px 10px;background:#fff;border:1px solid #d6e1ea;border-radius:8px;overflow-wrap:anywhere}
+.lesson-subject-history summary{cursor:pointer;font-weight:650}
+.lesson-subject-history p{white-space:pre-wrap;margin:.35em 0}
+.lesson-subject-history-item{padding:.55em 0;border-bottom:1px solid #dbe5ec}
+#teacherOpsModal.subject-tab-open #opsBody,#teacherOpsModal.subject-tab-open .lesson-detail-shortcuts,
+#modal.subject-tab-open #generatorOps,#modal.subject-tab-open .lesson-detail-shortcuts,#modal.subject-tab-open .modal-actions,
+#groupContent.subject-tab-open > :not(.lesson-subject-tabs),.group-detail-page:has(#groupContent.subject-tab-open) .group-savebar{display:none!important}
+#teacherOpsModal .lesson-subject-tabs{margin:10px 12px}
+@media(max-width:600px){.lesson-subject-tabs{padding:10px}.lesson-subject-tablist .ws-button,.lesson-subject-actions .ws-button{min-height:42px}.lesson-subject-head{gap:6px}}
+#modal.subject-tab-open .modal-content-scroll{display:none!important}
+#modal.subject-tab-open .lesson-subject-tabs{max-height:calc(87dvh - 78px);overflow:auto}
+.lesson-subject-actions .lesson-subject-suggest{border-style:dashed;background:#f5f9fc}

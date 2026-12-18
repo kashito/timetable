@@ -12,6 +12,7 @@ function shortcuts(scope,anchor,recordLink,key){
  if(!nav||!nav.isConnected){nav=document.createElement('nav');nav.className='lesson-detail-shortcuts';nav.setAttribute('aria-label','この授業のショートカット');anchor.after(nav);linksState.set(scope,nav);}
  const score=document.createElement('a');score.href='test_results.html?new=1&key='+encodeURIComponent(key);score.textContent='テストの成績を記入';
  recordLink.textContent='カルテ履歴を見る';recordLink.classList.add('ws-button');score.className='ws-button';nav.replaceChildren(currentKarte(scope),recordLink,score);nav.hidden=false;
+ window.LessonSubjectTabs?.mount(scope,anchor,key,scope.id==='modal'?'generator':'single');
 }
 function placementFold(title){
  const fold=document.createElement('details'),summary=document.createElement('summary');summary.textContent=title;fold.className='ws-panel lesson-detail-placement';fold.append(summary);return fold;
@@ -122,6 +123,7 @@ function group(){
 function generator(mode){
  const modal=document.getElementById('modal'),ops=document.getElementById('generatorOps');if(!modal||!ops)return;
  const editing=mode==='edit',nav=linksState.get(modal);if(nav)nav.hidden=true;
+ window.LessonSubjectTabs?.clear(modal);
  modal.classList.toggle('lesson-detail-generator',editing);modal.classList.toggle('lesson-detail-mobile',editing);
  const placed=generatorPlacement.get(modal);
  if(placed){

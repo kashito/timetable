@@ -49,7 +49,7 @@ if($unused){
  };
  foreach([$base['schedule']??[],$edits,$adds] as $rows)$scan($rows);
  foreach(($directory['classNameAliases']??[]) as $former=>$current){$mark($former);$mark($current);}
- foreach(['lesson_records.json','class_state.json','lesson_groups.json','lesson_key_aliases.json',
+ foreach(['lesson_records.json','lesson_records_subjects.php','class_state.json','lesson_groups.json','lesson_key_aliases.json',
           'class_memos.json','memos.json','student_attachments.json','lesson_move_archive.json',
           'lesson_fixed.json','room_overrides.json','schedule_overrides.json','payroll_rates.json',
           'staff_requests.json','test_results.php','student_homework_checks.php','homework_explanation_checks.php',
