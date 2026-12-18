@@ -23,7 +23,7 @@ function rememberView(target=origin()){
  const page=currentScheduleTarget(),root=viewRoot();if(!page||!root)return null;
  const anchor=viewAnchor(root),state={target:scheduleUrl(target)||page,pageY:window.scrollY,left:root.scrollLeft,createdAt:Date.now(),pending:false};
  if(anchor)state.anchor={date:anchor.dataset.date||'',slot:anchor.dataset.slot||'',room:anchor.dataset.room||'',top:anchor.getBoundingClientRect().top};
- if(document.getElementById('gridWrap')&&window.Generator?.captureDisplay){state.generator=Generator.captureDisplay();const g=window.GeneratorView?.capture();if(g?.anchor)state.anchor={date:g.anchor.date,slot:g.anchor.slot,room:g.anchor.room,top:g.anchor.offset};}
+ if(document.getElementById('gridWrap')&&window.Generator?.captureDisplay){state.generator=Generator.captureDisplay();const g=window.GeneratorView?.capture();if(g){state.position=g;if(g.anchor)state.anchor={date:g.anchor.date,slot:g.anchor.slot,room:g.anchor.room,top:g.anchor.offset};}}
  try{sessionStorage.setItem(returnStateKey,JSON.stringify(state));}catch(e){}
  return state;
 }
@@ -36,7 +36,7 @@ function restoreRememberedView(){
  const state=readReturnState(),page=currentScheduleTarget(),root=viewRoot();
  if(!state?.pending||!page||!root||Date.now()-Number(state.createdAt||0)>3600000)return false;
  if((scheduleUrl(state.target)||'').split('?')[0]!==page.split('?')[0])return false;
- if(state.kind==='delete'&&state.generator&&!root.querySelector('.generator-slot'))return false;
+ if(state.kind==='delete'&&state.generator&&page.startsWith('schedule_generator.html'))return false;
  let anchor=null;if(state.anchor)anchor=[...root.querySelectorAll('[data-date]')].find(el=>el.dataset.date===state.anchor.date&&el.dataset.slot===state.anchor.slot&&el.dataset.room===state.anchor.room);
  if(state.anchor&&!anchor){
   if(state.kind!=='delete'||!root.querySelector('.generator-slot'))return false;
@@ -46,20 +46,25 @@ function restoreRememberedView(){
  apply();requestAnimationFrame(apply);[100,300,700].forEach(ms=>setTimeout(apply,ms));state.pending=false;try{sessionStorage.setItem(returnStateKey,JSON.stringify(state));}catch(e){}return true;
 }
 function installReturnRestore(){
- if(!currentScheduleTarget())return;const tryRestore=()=>restoreRememberedView();
+ if(!currentScheduleTarget()||generatorDeleteView())return;const tryRestore=()=>restoreRememberedView();
  if(tryRestore())return;const observer=new MutationObserver(()=>{if(tryRestore())observer.disconnect();});observer.observe(document.documentElement,{childList:true,subtree:true});setTimeout(()=>observer.disconnect(),15000);
 }
 function generatorDeleteView(){
  const state=readReturnState(),page=currentScheduleTarget();
  if(!state?.pending||state.kind!=='delete'||!state.generator||!page?.startsWith('schedule_generator.html')||Date.now()-Number(state.createdAt||0)>3600000)return null;
  if(!scheduleUrl(state.target)?.startsWith('schedule_generator.html'))return null;
- return state.generator;
+ return {generator:state.generator,position:state.position||{top:state.pageY,left:state.left,anchor:state.anchor?{...state.anchor,offset:state.anchor.top}:null}};
+}
+function finishGeneratorDeleteView(){
+ const state=readReturnState();if(!state?.pending||state.kind!=='delete')return;
+ state.pending=false;try{sessionStorage.setItem(returnStateKey,JSON.stringify(state));}catch(e){}
 }
 function returnToSchedule(g,target=origin(),kind){
  const u=new URL(scheduleUrl(target)||origin(),location.href),generator=u.pathname.endsWith('schedule_generator.html'),dateKey=generator?'linkedDate':'date';
  if(!generator||kind!=='delete'){
   if(!u.searchParams.has('date')&&!u.searchParams.has('linkedDate'))u.searchParams.set(dateKey,g.date);
  }
+ if(generator&&kind==='delete')u.pathname=u.pathname.replace(/\.html$/,'.php');
  const destination=u.pathname.split('/').pop()+u.search;if(currentScheduleTarget())rememberView(destination);markReturn(destination,kind);location.assign(destination);
 }
 async function move(sourceKey,target){
@@ -136,6 +141,6 @@ async function shorten(id){
   save.onclick=async()=>{if(busy)return;const source=body.querySelector('[name="shortenSource"]:checked')?.value;if(!source)return;busy=true;save.disabled=true;msg.textContent='短縮を保存中…';try{const result=await Workspace.api('lesson_group_shorten_api.php',{id,version:plan.version,source,requestId});returnToSchedule(result.group,returnTarget);}catch(e){msg.textContent=e.message;msg.classList.add('error');busy=false;save.disabled=false;}};
  }catch(e){msg.textContent=e.message;msg.classList.add('error');save.hidden=true;}
 }
-window.GroupScheduleActions={move,edit,extend,lengthen,shorten,origin,returnToSchedule,rememberView,restoreRememberedView,generatorDeleteView};
+window.GroupScheduleActions={move,edit,extend,lengthen,shorten,origin,returnToSchedule,rememberView,restoreRememberedView,generatorDeleteView,finishGeneratorDeleteView};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installReturnRestore,{once:true});else installReturnRestore();
 })();

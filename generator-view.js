@@ -1,23 +1,51 @@
 (()=>{
   const preference='timetable.generator.headerCollapsed';
-  // Re-rendering replaces every grid cell. Keep the visible date/room anchored
-  // even if a lesson added above it changes row heights.
+  const candidates='.generator-slot,.generator-day-label,.generator-day-info,.generator-room-label';
+  const ident=e=>({date:e.dataset.viewDate||e.dataset.date,slot:e.dataset.slot,room:e.dataset.viewRoom??e.dataset.room,kind:e.classList.contains('generator-slot')?'slot':e.classList.contains('generator-day-label')?'day':e.classList.contains('generator-day-info')?'info':'room'});
+  const dateKey=value=>String(value||'').replaceAll('-','/');
+  function visible(e){const r=e.getBoundingClientRect();return r.height>0&&r.width>0;}
   function capture(){
     const grid=document.getElementById('gridWrap');if(!grid)return null;
-    const rect=grid.getBoundingClientRect(),head=grid.querySelector('.head');
-    const edge=Math.max(0,rect.top,head?.getBoundingClientRect().bottom||0);
-    const cell=[...grid.querySelectorAll('.generator-slot')].find(e=>{const r=e.getBoundingClientRect();return r.bottom>edge&&r.top<innerHeight;});
-    return {top:window.scrollY,left:grid.scrollLeft,anchor:cell?{...cell.dataset,offset:cell.getBoundingClientRect().top}:null};
+    const rect=grid.getBoundingClientRect(),head=document.getElementById('wholeTimeHeader');
+    const edge=Math.max(0,rect.top,head&&!head.hidden?head.getBoundingClientRect().bottom:0);
+    const entries=[...grid.querySelectorAll(candidates)].filter(e=>{const r=e.getBoundingClientRect();return r.height>0&&r.width>0&&r.bottom>edge&&r.top<innerHeight;});
+    const record=e=>({...ident(e),offset:e.getBoundingClientRect().top});
+    const first=entries[0],date=dateKey(first&&ident(first).date);
+    return {top:window.scrollY,left:grid.scrollLeft,anchor:first?record(first):null,
+      alternatives:entries.filter(e=>e!==first&&dateKey(ident(e).date)===date).slice(0,20).map(record),
+      dayOffset:first?[...grid.querySelectorAll('.generator-day-label')].find(e=>dateKey(ident(e).date)===date)?.getBoundingClientRect().top:null};
   }
-  function restore(position){
+  function restore(position,{initial=true}={}){
     const grid=document.getElementById('gridWrap');if(!grid||!position)return;
-    window.scrollTo({top:position.top,behavior:'instant'});grid.scrollLeft=position.left;
+    if(initial){window.scrollTo({top:Number(position.top)||0,behavior:'instant'});grid.scrollLeft=Number(position.left)||0;}
     const a=position.anchor;if(!a)return;
-    const cell=[...grid.querySelectorAll('.generator-slot')].find(e=>e.dataset.date===a.date&&e.dataset.slot===a.slot&&e.dataset.room===a.room);
-    if(cell)window.scrollBy({top:cell.getBoundingClientRect().top-a.offset,behavior:'instant'});
+    const elements=[...grid.querySelectorAll(candidates)];
+    const anchors=[a,...(position.alternatives||[])];let element=null,offset=a.offset;
+    for(const anchor of anchors){
+      element=elements.find(e=>{const id=ident(e);return (!anchor.kind||anchor.kind===id.kind)&&dateKey(id.date)===dateKey(anchor.date)&&id.slot===anchor.slot&&id.room===anchor.room&&visible(e);});
+      if(element){offset=anchor.offset;break;}
+    }
+    if(!element){
+      element=elements.find(e=>e.classList.contains('generator-day-label')&&dateKey(ident(e).date)===dateKey(a.date)&&visible(e));
+      // When a room disappears, keep its date on screen rather than restoring into the prior day.
+      offset=Number.isFinite(position.dayOffset)?Math.max(0,position.dayOffset):Math.max(0,a.offset||0);
+    }
+    if(element&&Number.isFinite(offset)){const delta=element.getBoundingClientRect().top-offset;if(Math.abs(delta)>.5)window.scrollBy({top:delta,behavior:'instant'});}
+  }
+  let stopHold=()=>{};
+  function hold(position){
+    if(!position)return;stopHold();
+    const root=document.documentElement,previous=root.style.overflowAnchor;
+    root.style.overflowAnchor='none';
+    const events=['wheel','touchstart','pointerdown','keydown','resize'];const timers=[];let frame=0,active=true;
+    const finish=()=>{if(!active)return;active=false;timers.forEach(clearTimeout);cancelAnimationFrame(frame);events.forEach(e=>window.removeEventListener(e,finish,true));root.style.overflowAnchor=previous;};
+    stopHold=finish;events.forEach(e=>window.addEventListener(e,finish,{capture:true,passive:true}));
+    const sync=()=>{if(active)restore(position,{initial:false});};
+    restore(position);frame=requestAnimationFrame(sync);[80,240,500,900,1400].forEach(ms=>timers.push(setTimeout(sync,ms)));
+    timers.push(setTimeout(finish,1450));
   }
   function scrollStart(){const grid=document.getElementById('gridWrap');if(grid&&grid.getBoundingClientRect().top<0)window.scrollTo({top:window.scrollY+grid.getBoundingClientRect().top,behavior:'instant'});}
-  window.GeneratorView={capture,restore,scrollStart};
+  window.GeneratorView={capture,restore,hold,scrollStart};
   async function install(){
     await StaffAuth.ready;
     if(document.readyState==='loading')await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));

@@ -494,7 +494,7 @@ function render(options={}){
   dates.forEach(date=>{
     const iso=generatorDateToIso(date);
     // Keep day information separate from every classroom, including the unset room.
-    h+=`<div class="cell lane-label teacher-day-note-cell generator-day-label date-start whole-day-collapsed ${genHoliday(date)?'school-holiday-cell':''}">
+    h+=`<div class="cell lane-label teacher-day-note-cell generator-day-label date-start whole-day-collapsed ${genHoliday(date)?'school-holiday-cell':''}" data-view-date="${esc(date)}">
         <div class="sticky-date-box">
           <div class="generator-date-head"><button type="button" class="sticky-date" data-availability-date="${esc(date)}" aria-haspopup="dialog" aria-controls="teacherAvailabilityPanel" aria-label="${esc(date)}の講師OK・NGを表示">${esc(date.slice(5).replace('/','-'))}（${esc(weekdayLabel(date))}）</button><button type="button" class="date-fixed-focus" data-fixed-focus-date="${esc(date)}" aria-pressed="false" aria-label="確定状態を読み込み中…" disabled>🔓</button></div>
           <button type="button" class="whole-day-toggle" data-day-expand="${esc(iso)}" aria-expanded="false" aria-controls="whole-day-${esc(iso)}">＋ 詳しく</button>
@@ -504,14 +504,14 @@ function render(options={}){
           ${genHolidayControl(date)}
           <div class="day-note-box"><textarea class="generator-day-note" data-date="${esc(date)}" placeholder="生徒の予定・個人メモ">${esc(generatorDailyNotes[iso]||'')}</textarea><span class="generator-day-note-status"></span></div>
         </div>
-      </div><section id="whole-day-${esc(iso)}" class="cell teacher-day-info generator-day-info date-start whole-day-collapsed" data-info-date="${esc(iso)}" aria-label="${esc(date)}の学校行事・連絡"><div class="whole-day-events"><strong class="whole-day-events-label">学校行事・お知らせ</strong><div class="ce-day-events" data-calendar-date="${esc(iso)}" data-calendar-full="1"></div></div><div class="whole-day-homework" data-homework-date="${esc(iso)}" hidden></div><div class="whole-day-contacts" data-contact-date="${esc(iso)}"></div></section>`;
+      </div><section id="whole-day-${esc(iso)}" class="cell teacher-day-info generator-day-info date-start whole-day-collapsed" data-view-date="${esc(date)}" data-info-date="${esc(iso)}" aria-label="${esc(date)}の学校行事・連絡"><div class="whole-day-events"><strong class="whole-day-events-label">学校行事・お知らせ</strong><div class="ce-day-events" data-calendar-date="${esc(iso)}" data-calendar-full="1"></div></div><div class="whole-day-homework" data-homework-date="${esc(iso)}" hidden></div><div class="whole-day-contacts" data-contact-date="${esc(iso)}"></div></section>`;
     ROOMS.filter(room=>(!window.GeneratorExtras||GeneratorExtras.showRoom(room))&&(!window.DayCompare?.active||DayCompare.showRoom(room,rows))).forEach(room=>{
       const lane=date+'|'+room;
       const laneRows=rowsByLane.get(lane)||[];
       // Keep every empty room reachable without printing all empty slots by default.
       const roomOpen=generatorMobileRoomStates.get(lane)??(laneRows.length>0);
       const roomLabel=ROOM_LABEL[room]||'教室未設定';
-      h+=`<div class="cell lane-label ${roomClass(room)}">
+      h+=`<div class="cell lane-label generator-room-label ${roomClass(room)}" data-view-date="${esc(date)}" data-view-room="${esc(room)}">
         <span class="room-chip">${ROOM_LABEL[room]}</span>
         <button type="button" class="generator-mobile-room" data-lane="${esc(lane)}" aria-expanded="${roomOpen}">
           <span>${esc(roomLabel)}</span><span class="generator-mobile-room-state">${laneRows.length?'授業あり':'空き枠'}</span>
@@ -844,7 +844,9 @@ function openAddModal(date,slot,room){
     '終了':SLOTS[slot][1]
   }),'add');
 }
+let generatorEditView=null;
 async function openEditModal(row){
+  generatorEditView={source:row._sourceKey,position:window.GeneratorView?.capture(),display:captureGeneratorDisplay()};
   if(window.LessonGroups){try{await LessonGroups.ready;}catch(e){alert(e.message+'。再読み込みしてください。');return;}const group=LessonGroups.forSource(row._sourceKey);if(group){location.assign(LessonGroups.url(group.id));return;}}
   return populateModal(row,'edit');
 }
@@ -1042,7 +1044,8 @@ async function deleteCurrentLesson(){
   const label=row ? `${row['日付']} ${row['時間番号']} ${row['クラス']}` : 'この授業';
   if(!confirm(`${label}を削除しますか？`)) return;
 
-  const position=window.GeneratorView?.capture();
+  const saved=generatorEditView?.source===sourceKey?generatorEditView:null;
+  const position=saved?.position||window.GeneratorView?.capture(),display=saved?.display||captureGeneratorDisplay();
   $('deleteLesson').disabled=true;
   $('saveAdd').disabled=true;
   $('formMsg').textContent='削除中…';
@@ -1061,8 +1064,10 @@ async function deleteCurrentLesson(){
     applyEdits();
     await window.LessonFixed?.refreshAll();
     refreshChoices();
+    applyGeneratorDisplay(display);
     forceCloseModal();
     render({position});
+    window.GeneratorView?.hold?.(position);
     $('status').textContent='授業を削除しました。';
   }catch(e){
     $('formMsg').textContent='削除失敗：'+(e.message||e);
@@ -1246,17 +1251,28 @@ async function exportExcel(){
 }
 const generatorDisplayFilters=['teacherFilter','classFilter','generatorRoomFilter','generatorStudentFilter'];
 function captureGeneratorDisplay(){
+ // Include rooms opened by default, not just rooms the user tapped. Deleting the
+ // last lesson otherwise collapses its whole room and removes the scroll anchor.
+ const rooms=new Map(generatorMobileRoomStates);
+ for(const el of $('gridWrap').querySelectorAll('.generator-mobile-room[data-lane]'))rooms.set(el.dataset.lane,el.getAttribute('aria-expanded')==='true');
  return {range:window.HistoryWindow?{anchor:HistoryWindow.anchor,days:HistoryWindow.days}:null,visibleDays,
-  filters:Object.fromEntries(generatorDisplayFilters.map(id=>[id,$(id)?.value||''])),rooms:[...generatorMobileRoomStates]};
+  filters:Object.fromEntries(generatorDisplayFilters.map(id=>[id,$(id)?.value||''])),rooms:[...rooms],compare:window.DayCompare?.capture?.()};
 }
-function applyGeneratorDeleteDisplay(){
- const state=window.GroupScheduleActions?.generatorDeleteView();if(!state)return;
+function applyGeneratorDisplay(state){
+ if(!state)return;
  HistoryWindow.restoreRange(state.range);
  if(Number.isInteger(state.visibleDays)&&state.visibleDays>=7&&state.visibleDays<=700){
   visibleStart=HistoryWindow.start().replaceAll('-','/');visibleDays=state.visibleDays;
  }
- for(const id of generatorDisplayFilters){const el=$(id),selected=state.filters?.[id];if(el&&Array.from(el.options).some(o=>o.value===selected))el.value=selected;}
+ for(const id of generatorDisplayFilters){
+  const el=$(id),selected=state.filters?.[id];
+  if(!el||typeof selected!=='string')continue;
+  // A filter can lose its last matching row during the deletion; keep the selection.
+  if(selected&&!Array.from(el.options).some(o=>o.value===selected))el.add(new Option(selected==='__UNSET__'?'未設定':selected,selected));
+  el.value=selected;
+ }
  for(const pair of Array.isArray(state.rooms)?state.rooms:[])if(Array.isArray(pair)&&typeof pair[0]==='string'&&typeof pair[1]==='boolean')generatorMobileRoomStates.set(pair[0],pair[1]);
+ window.DayCompare?.restore?.(state.compare);
 }
 async function load(){
   try{
@@ -1299,9 +1315,11 @@ async function load(){
 
     refreshChoices();
     if(window.GeneratorExtras) GeneratorExtras.refresh();
-    applyGeneratorDeleteDisplay();
+    const returned=window.GroupScheduleActions?.generatorDeleteView();
+    applyGeneratorDisplay(returned?.generator);
     $('excelIoStatus').textContent='最新の授業を表示しています。';
-    scheduleLoaded=true;render();
+    scheduleLoaded=true;render({position:returned?.position});
+    if(returned){window.GeneratorView?.hold?.(returned.position);window.GroupScheduleActions?.finishGeneratorDeleteView?.();}
     const linkedDate=new URLSearchParams(location.search).get('linkedDate');
     if(linkedDate&&/^\d{4}-\d{2}-\d{2}$/.test(linkedDate)&&!new URLSearchParams(location.search).has('openSource')&&!window.__generatorLinkedDate){
       window.__generatorLinkedDate=true;

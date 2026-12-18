@@ -24,7 +24,7 @@ test('student page does not rewrite its URL',()=>{const url='https://fixture.tes
 test('malformed programmatic date does not change current view',()=>{const p=historyPage('https://fixture.test/schedule_generator.php?date=2026-09-21');p.h.goTo('not-a-date');assert.equal(p.h.start(),'2026-09-21');});
 function viewport(){
  let heightShift=0;const grid={scrollTop:0,scrollLeft:400,getBoundingClientRect:()=>({top:100-c.scrollY,bottom:900-c.scrollY}),querySelector:()=>({getBoundingClientRect:()=>({bottom:172-c.scrollY})}),querySelectorAll:()=>cells};
- const cells=[0,1,2].map(i=>({dataset:{date:'2026/09/'+(22+i),slot:'⑦',room:'青'},getBoundingClientRect:()=>({top:100+i*200+heightShift-c.scrollY,bottom:300+i*200+heightShift-c.scrollY})}));
+ const cells=[0,1,2].map(i=>({classList:{contains:k=>k==='generator-slot'},dataset:{date:'2026/09/'+(22+i),slot:'⑦',room:'青'},getBoundingClientRect:()=>({top:100+i*200+heightShift-c.scrollY,bottom:300+i*200+heightShift-c.scrollY,width:100,height:200})}));
  const c=vm.createContext({innerHeight:800,scrollY:350,scrollTo:({top})=>c.scrollY=top,scrollBy:({top})=>c.scrollY+=top,document:{getElementById:id=>id==='gridWrap'?grid:null},StaffAuth:{ready:new Promise(()=>{})},console});c.window=c;
  vm.runInContext(fs.readFileSync(path.join(root,'generator-view.js'),'utf8'),c);
  return {view:c.GeneratorView,grid,cells,c,shift:n=>heightShift=n};
