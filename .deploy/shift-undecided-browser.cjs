@@ -18,9 +18,12 @@ const {boundary}=require('./homework-detail-browser.cjs');
       {teacher,date:'2026-10-10',slots:[],allDay:false},
       {teacher:'別の先生',date:'2026-10-07',slots:[],allDay:true,updatedAt:'2026-10-06T01:00:00Z'}
     ];
-    await c.route('**/teacher_ng_api.php*',r=>{
+    let release;const hold=new Promise(resolve=>release=resolve);
+    await c.route('**/teacher_ng_api.php*',async r=>{
      if(r.request().method()==='POST'){
       const data=r.request().postDataJSON();writes.push(data);
+      if(writes.length===2)await hold;
+      if(writes.length===3)return r.fulfill({status:500,json:{ok:false,error:'テスト通信エラー'}});
       for(const day of data.days){const i=entries.findIndex(e=>e.teacher===data.teacher&&e.date===day.date);if(i>=0)entries.splice(i,1);entries.push({...day,teacher:data.teacher,allDay:day.slots.length===11,availabilitySubmitted:true,updatedAt:'2026-10-07T03:00:00Z'});}
      }
      return r.fulfill({json:{ok:true,entries}});
@@ -30,6 +33,15 @@ const {boundary}=require('./homework-detail-browser.cjs');
     const updated=d=>p.locator('[data-shift-date="2026-10-'+d+'"] .shift-updated-at');
     const checkbox=(d,s)=>p.locator('input[data-date="2026-10-'+d+'"][data-slot="'+s+'"]');
     const press=el=>mobile?el.tap():el.click();
+    async function pressSlot(el){
+     if(mobile)await el.evaluate(input=>{
+      const grid=input.closest('#availabilityGrid'),row=input.closest('tr');
+      const view=grid.getBoundingClientRect(),sticky=row.querySelector('th').getBoundingClientRect();
+      const r=input.getBoundingClientRect();grid.scrollLeft+=r.left+r.width/2-(sticky.right+view.right)/2;
+      window.scrollBy(0,input.getBoundingClientRect().top-innerHeight/2);
+     });
+     return press(el);
+    }
     await status('07').waitFor();
     assert.equal(await status('07').textContent(),'未定');
     assert.equal(await status('08').textContent(),'全コマOK');
@@ -38,7 +50,8 @@ const {boundary}=require('./homework-detail-browser.cjs');
     assert.match(await updated('08').textContent(),/2026\/10\/07 03:24/);
     assert.equal(await updated('09').textContent(),'更新時刻の記録なし');
     assert.equal(await updated('07').count(),0);
-    assert.equal(await p.locator('#availabilitySave').isEnabled(),false);
+    assert.equal(await p.locator('#availabilitySave').count(),0);
+    assert.equal(await p.locator('#availabilityRetry').isVisible(),false);
     const layout=()=>p.evaluate(()=>{
       const grid=document.getElementById('availabilityGrid'),r=grid.getBoundingClientRect();
       const row=grid.querySelector('[data-shift-date="2026-10-07"]');
@@ -50,30 +63,36 @@ const {boundary}=require('./homework-detail-browser.cjs');
     const before=await layout();assert(before.visible&&before.left);assert.equal(before.columns,12);
     await p.locator('#availabilityGrid').evaluate(e=>e.scrollLeft=e.scrollWidth);
     const scrolled=await layout();assert(scrolled.scroll>0&&scrolled.visible&&scrolled.left);
-    await press(p.getByRole('button',{name:'2026-10-07 終日NG',exact:true}));
-    assert.equal(await status('07').textContent(),'終日NG（未保存）');
+    await press(p.getByRole('button',{name:'2026-10-12 終日NG',exact:true}));
     assert.equal((await layout()).scroll,scrolled.scroll);
-    await press(p.locator('#availabilityLoad'));
-    await p.waitForFunction(()=>document.querySelector('[data-shift-date="2026-10-07"] .shift-date-status').textContent==='未定');
+    await status('12').getByText('終日NG',{exact:true}).waitFor();
+    assert.equal(writes.length,1);assert.deepEqual(writes[0].days.map(x=>x.date),['2026-10-12']);
     await p.locator('#availabilityGrid').evaluate(e=>e.scrollLeft=0);
-
     await p.locator('#availabilityMode').selectOption('ok');
     assert.equal(await checkbox('07','①').isChecked(),false);
     assert.equal(await checkbox('08','①').isChecked(),true);
-    await press(checkbox('07','③'));
-    assert.equal(await status('07').textContent(),'一部NG（未保存）');
+    await p.locator('#availabilityNote').fill('合成メモ');
+    await pressSlot(checkbox('07','③'));
     assert.equal(await updated('07').count(),0);
     assert.equal(await checkbox('07','①').isChecked(),false);
+    await status('07').getByText('一部NG（保存中）',{exact:true}).waitFor();
+    assert.equal(writes[1].days[0].slots.length,10);
+    assert.equal(writes[1].days[0].note,'合成メモ');
+    await pressSlot(checkbox('07','④'));
     await press(p.getByRole('button',{name:'2026-10-10 全コマOK',exact:true}));
-    assert.equal(await status('10').textContent(),'全コマOK（未保存）');
-    await press(p.locator('#availabilitySave'));
+    release();
+    await p.getByText(/自動保存できませんでした/).waitFor();
+    assert.equal(await checkbox('07','③').isChecked(),true);
+    assert.equal(await checkbox('07','④').isChecked(),true);
+    assert.equal(await status('10').textContent(),'全コマOK（保存できていません）');
+    await press(p.getByRole('button',{name:'保存を再試行',exact:true}));
     await p.getByText('2日分を保存しました。',{exact:true}).waitFor();
     for(const d of ['07','10'])assert.match(await updated(d).textContent(),/2026\/10\/07 12:00/);
     assert.match(await updated('08').textContent(),/03:24/);
-    assert.deepEqual(writes[0].days.map(x=>x.date),['2026-10-07','2026-10-10']);
-    assert.equal(writes[0].days[0].slots.length,10);
-    assert(!writes[0].days[0].slots.includes('③'));
-    assert.deepEqual(writes[0].days[1].slots,[]);
+    assert.deepEqual(writes[3].days.map(x=>x.date),['2026-10-07','2026-10-10']);
+    assert.equal(writes[3].days[0].slots.length,9);
+    assert(!writes[3].days[0].slots.includes('③')&&!writes[3].days[0].slots.includes('④'));
+    assert.deepEqual(writes[3].days[1].slots,[]);
     assert.equal(await status('11').textContent(),'未定');
     assert.equal(await status('08').textContent(),'全コマOK');
     await p.reload();
@@ -91,8 +110,8 @@ const {boundary}=require('./homework-detail-browser.cjs');
     assert.equal(await shift.locator('.shift-updated-at').count(),0);
     await press(p.locator('#teacherAvailabilityPanel [data-close-availability]'));
     await press(p.locator('[data-availability-date="2026/10/07"]').first());
-    await shift.locator('.teacher-av-slot.ok').waitFor();
-    assert.equal(await shift.locator('.teacher-av-slot.ng').count(),10);
+    await shift.locator('.teacher-av-slot.ok').first().waitFor();
+    assert.equal(await shift.locator('.teacher-av-slot.ng').count(),9);
     assert.match(await shift.locator('.shift-updated-at').textContent(),/2026\/10\/07 12:00/);
     assert.equal(await shift.getByText('未定',{exact:true}).count(),0);
     await c.route('**/system_updates.php*',r=>r.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(__dirname,'../system_updates.php'),'utf8').replace(/<\?php[\s\S]*?\?>/g,'')}));
@@ -107,7 +126,7 @@ const {boundary}=require('./homework-detail-browser.cjs');
     await p.waitForFunction(()=>document.getElementById('newsNoticeCount')?.hidden);
     assert.deepEqual(errors,[]);
 
-    console.log((mobile?'Mobile':'Desktop')+' shift grid and generator: undecided, legacy/explicit OK–NG, touched-only save and reload');
+    console.log((mobile?'Mobile':'Desktop')+' shift grid and generator: autosave, in-flight changes, failed retry, reload, notices');
    }finally{await c.close();}
   }
  }finally{await browser.close();}
