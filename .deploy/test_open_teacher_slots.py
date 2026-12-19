@@ -14,8 +14,9 @@ class OpenTeacherSlotsTests(unittest.TestCase):
     tearDown=fixture.LessonCreationTests.tearDown
     def setUp(self):
         fixture.LessonCreationTests.setUp(self)
-        for name in ['teacher_ng_api.php','teacher_open_slots_api.php']:shutil.copyfile(fixture.ROOT/name,self.root/name)
+        for name in ['teacher_ng_api.php','teacher_open_slots_api.php','staff_requests_api.php']:shutil.copyfile(fixture.ROOT/name,self.root/name)
         self.date='2026-10-12'
+        self.write('staff_requests.json',{})
     def entry(self,teacher='検証teacher',slots=None,**extra):
         return dict(id='shift-test-'+teacher,teacher=teacher,date=self.date,allDay=False,slots=slots or [],availabilitySubmitted=True,**extra)
     def get(self,client=None,dates=None):
@@ -28,8 +29,38 @@ class OpenTeacherSlotsTests(unittest.TestCase):
         self.assertEqual(code,200,j);self.assertTrue(j['entries'][0]['availabilitySubmitted']);self.assertEqual(j['entries'][0]['slots'],[])
         item=self.get()['days'][self.date][0];self.assertEqual(len(item['slots']),11)
         self.assertEqual(before['lesson_records.json'],self.snapshot()['lesson_records.json'])
-        # Confirming an unchanged all-OK day is not an NG change notification.
-        self.assertFalse(j['notified'])
+        self.assertTrue(j['notified'])  # 未定 → 全コマOK is an explicit submission.
+        _,same=self.request('teacher_ng_api.php',dict(action='grid',days=[dict(date=self.date,slots=[])]),self.teacher,self.teacher_csrf)
+        self.assertFalse(same['notified'])
+    def test_shift_timestamp_changes_only_on_a_saved_date(self):
+        other='2026-10-13';older='2026-10-01T12:25:00+09:00'
+        self.write('teacher_ng.json',[dict(self.entry(updatedAt=older),date=other)])
+        code,j=self.request('teacher_ng_api.php',dict(action='grid',days=[dict(date=self.date,slots=[])]),self.teacher,self.teacher_csrf)
+        self.assertEqual(code,200,j)
+        saved={row['date']:row['updatedAt'] for row in j['entries']}
+        self.assertRegex(saved[self.date],r'T[0-9]{2}:[0-9]{2}:[0-9]{2}\+09:00$')
+        self.assertEqual(saved[other],older)
+        code,j=self.request('teacher_ng_api.php',client=self.teacher)
+        self.assertEqual(code,200,j)
+        self.assertEqual({row['date']:row['updatedAt'] for row in j['entries']},saved)
+    def test_shift_notifications_group_days_and_are_admin_only(self):
+        dates=['2027-03-01','2027-04-02']
+        changed=dict(action='grid',days=[dict(date=dates[0],slots=['②','①']),dict(date=dates[1],slots=[])])
+        code,j=self.request('teacher_ng_api.php',changed,self.teacher,self.teacher_csrf)
+        self.assertEqual(code,200,j);self.assertTrue(j['notified'])
+        code,j=self.request('staff_requests_api.php')
+        self.assertEqual(code,200,j);[notice]=j['items']
+        self.assertEqual(notice['author'],'検証teacher')
+        self.assertEqual(notice['kind'],'ng_change');self.assertFalse(notice['done'])
+        for date in dates:self.assertIn(date,notice['text'])
+        self.assertIn('未定 → 全コマOK',notice['text'])
+        self.assertEqual(self.request('staff_requests_api.php',client=self.teacher)[1]['items'],[])
+        self.assertEqual(self.request('staff_requests_api.php',dict(action='toggle',id=notice['id'],done=True),self.teacher,self.teacher_csrf)[0],403)
+        self.assertTrue(self.post('staff_requests_api.php',dict(action='toggle',id=notice['id'],done=True))[1]['item']['done'])
+        changed['days'][0]['slots'].reverse()
+        self.assertFalse(self.request('teacher_ng_api.php',changed,self.teacher,self.teacher_csrf)[1]['notified'])
+        self.assertEqual(len(self.request('staff_requests_api.php')[1]['items']),1)
+        self.assertFalse(self.post('teacher_ng_api.php',dict(action='grid',teacher='検証teacher',days=[dict(date=dates[0],slots=[])]))[1]['notified'])
     def test_legacy_partial_ng_and_all_day_ng(self):
         self.write('teacher_ng.json',[dict(teacher='甲',date=self.date,slots=['①','②']),dict(teacher='乙',date=self.date,slots=[],allDay=True)])
         rows=self.get()['days'][self.date];self.assertEqual(len(rows),1);self.assertEqual(rows[0]['teacher'],'甲');self.assertNotIn('①',rows[0]['slots']);self.assertEqual(len(rows[0]['slots']),9)

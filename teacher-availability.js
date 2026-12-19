@@ -54,17 +54,19 @@ function busySlots(teacher,iso){
   return busy;
 }
 function ngSlots(teacher,iso){
-  const set=new Set(); let all=false,submitted=false; let notes=[];
+  const set=new Set(); let all=false,submitted=false; let notes=[],updatedAt=null,latest=-Infinity;
   ngEntries.forEach(e=>{
     if(String(e.teacher||'').trim()!==teacher || normDate(e.date)!==iso) return;
     if(!Array.isArray(e.slots)||e.slots.some(s=>!SLOT_KEYS.includes(s)))return;
     if(!e.allDay&&!e.slots.length&&e.availabilitySubmitted!==true)return;
     submitted=true;
+    const time=ShiftUpdatedAt.date(e.updatedAt)?.getTime()??-Infinity;
+    if(time>latest){latest=time;updatedAt=e.updatedAt;}
     if(e.allDay) all=true;
     e.slots.forEach(s=>set.add(s));
     if(e.note) notes.push(String(e.note));
   });
-  return {all,set,notes,submitted};
+  return {all,set,notes,submitted,updatedAt};
 }
 function ensurePanel(){
   let p=document.getElementById('teacherAvailabilityPanel');
@@ -113,6 +115,7 @@ function render(){
       html+=`<span class="teacher-av-slot ${state}" title="${title}" aria-label="${s} ${title}">${s}</span>`;
     });
     html+='</div>';
+    if(ng.submitted)html+=ShiftUpdatedAt.markup(ng.updatedAt);
     if(ng.notes.length) html+=`<div class="teacher-availability-note">${esc(ng.notes.join(' / '))}</div>`;
     html+='</div>';
   });

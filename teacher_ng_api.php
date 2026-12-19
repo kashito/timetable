@@ -26,17 +26,31 @@ if($actor['role']!=='admin'){
 $action=(string)($in['action']??'save'); $list=ngRead($file); $beforeNg=$list;
 function ngSave($file,$list){
  global $beforeNg,$actor;
- $changes=[$file=>$list];$requests=readJsonStrict(__DIR__.'/data/staff_requests.json');$today=date('Y-m-d');$limit=date('Y-m-d',strtotime('+7 days'));
- $dates=[];foreach(array_merge($beforeNg,$list)as $e)if(($e['date']??'')>=$today&&($e['date']??'')<=$limit)$dates[($e['teacher']??'').'|'.$e['date']]=[$e['teacher'],$e['date']];
- $notified=false;
- foreach($dates as [$teacher,$date]){
-  $describe=function($items)use($teacher,$date){foreach($items as $e)if(($e['teacher']??'')===$teacher&&($e['date']??'')===$date)return trim((!empty($e['allDay'])?'終日NG':(count($e['slots']??[])?implode('・',$e['slots']).' NG':'全コマOK')).' '.($e['note']??''));return '全コマOK';};
-  $old=$describe($beforeNg);$new=$describe($list);
-  if($old!==$new && $actor['role']!=='admin'){
-   $id=bin2hex(random_bytes(12));$requests[$id]=['id'=>$id,'kind'=>'ng_change','targetRole'=>'admin','text'=>$teacher.'先生 / '.$date."\n変更前：".$old."\n変更後：".$new,'className'=>'','author'=>$actor['name'],'authorId'=>$actor['id'],'createdAt'=>date('c'),'done'=>false];$notified=true;
+ $changes=[$file=>$list];$notified=false;
+ if($actor['role']!=='admin'){
+  // Compare the visible shift state, not ids, save times, or slot ordering.
+  // One notification per save, including future dates and explicit OK/NG input.
+  $summaries=function($entries)use($actor){
+   $out=[];foreach($entries as $e){
+    if(($e['teacher']??'')!==$actor['name']||!is_array($e['slots']??null))continue;
+    $date=ngDate($e['date']??'');if($date==='')continue;
+    $slots=array_values(array_unique($e['slots']));sort($slots);
+    if(empty($e['allDay'])&&!$slots&&($e['availabilitySubmitted']??false)!==true)continue;
+    $status=!empty($e['allDay'])?'終日NG':($slots?implode('・',$slots).' NG':'全コマOK');
+    $out[$date]=trim($status.' '.($e['note']??''));
+   }return $out;
+  };
+  $old=$summaries($beforeNg);$new=$summaries($list);$dates=array_unique(array_merge(array_keys($old),array_keys($new)));sort($dates);
+  $lines=[];foreach($dates as $date){
+   $from=$old[$date]??'未定';$to=$new[$date]??'未定';
+   if($from!==$to)$lines[]=$date.'：'.$from.' → '.$to;
+  }
+  if($lines){
+   $requestsFile=__DIR__.'/data/staff_requests.json';$requests=readJsonStrict($requestsFile);
+   $id=bin2hex(random_bytes(12));$requests[$id]=['id'=>$id,'kind'=>'ng_change','targetRole'=>'admin','text'=>implode("\n",$lines),'className'=>'','author'=>$actor['name'],'authorId'=>$actor['id'],'createdAt'=>date('c'),'done'=>false];
+   $changes[$requestsFile]=$requests;$notified=true;
   }
  }
- if($notified)$changes[__DIR__.'/data/staff_requests.json']=$requests;
  require_once __DIR__.'/lesson_links.php';$GLOBALS['ngNotified']=$notified;return safeDataTransaction($changes);
 }
 if($action==='grid'){

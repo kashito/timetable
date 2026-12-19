@@ -19,12 +19,13 @@ function label(date){
  return !saved.has(date)&&!touched.has(date)?'未定':status+(touched.has(date)?'（未保存）':'');
 }
 function draw(){
- const mode=$('availabilityMode').value;
+ const mode=$('availabilityMode').value,grid=$('availabilityGrid'),left=grid.scrollLeft;
  $('availabilityHelp').textContent=(mode==='ok'?'チェックしたコマだけ勤務OKです。':'チェックしたコマがNGです。')+' 未定の日は、コマか日ごとのOK・NGを選んでください。操作した日だけ保存します。';
- $('availabilityGrid').innerHTML=`<table class="ws-table ng-matrix ${mode==='ok'?'ok-mode':''}"><thead><tr><th scope="col">日付 / 状態</th>${slots.map((s,i)=>`<th scope="col">${s}<small class="ng-slot-time">${times[i]}</small><small class="ng-slot-arrival">（${arrivalTimes[i]}入）</small></th>`).join('')}<th scope="col">この日</th></tr></thead><tbody>`+days.map(date=>{
+ grid.innerHTML=`<table class="ws-table ng-matrix ${mode==='ok'?'ok-mode':''}"><thead><tr><th scope="col" class="shift-date-col">日ごとの操作 / 日付</th>${slots.map((s,i)=>`<th scope="col">${s}<small class="ng-slot-time">${times[i]}</small><small class="ng-slot-arrival">（${arrivalTimes[i]}入）</small></th>`).join('')}</tr></thead><tbody>`+days.map(date=>{
   const known=saved.has(date)||touched.has(date);
-  return `<tr data-shift-date="${date}" class="${date===Workspace.today()?'today':''} ${known?'':'shift-undecided'}"><th scope="row">${date.slice(5)}（${['日','月','火','水','木','金','土'][new Date(date+'T00:00:00').getDay()]}）<small class="shift-date-status">${label(date)}</small></th>${slots.map(s=>`<td><label><input type="checkbox" aria-label="${date} ${s} ${times[slots.indexOf(s)]} ${arrivalTimes[slots.indexOf(s)]}入 ${mode.toUpperCase()}" data-date="${date}" data-slot="${s}" ${known&&(mode==='ng'?matrix[date].has(s):!matrix[date].has(s))?'checked':''}></label></td>`).join('')}<td><div class="shift-day-actions"><button type="button" class="ws-button" data-day="${date}" data-day-mode="ok" aria-label="${date} 全コマOK">全コマOK</button><button type="button" class="ws-button" data-day="${date}" data-day-mode="ng" aria-label="${date} 終日NG">終日NG</button></div></td></tr>`;
+  return `<tr data-shift-date="${date}" class="${date===Workspace.today()?'today':''} ${known?'':'shift-undecided'}"><th scope="row" class="shift-date-col"><div class="shift-date-cell"><div class="shift-day-actions"><button type="button" class="ws-button" data-day="${date}" data-day-mode="ok" aria-label="${date} 全コマOK">全コマOK</button><button type="button" class="ws-button" data-day="${date}" data-day-mode="ng" aria-label="${date} 終日NG">終日NG</button></div><div class="shift-date-info">${date.slice(5)}（${['日','月','火','水','木','金','土'][new Date(date+'T00:00:00').getDay()]}）<small class="shift-date-status">${label(date)}</small>${saved.has(date)?ShiftUpdatedAt.markup(saved.get(date).updatedAt):''}</div></div></th>${slots.map(s=>`<td><label><input type="checkbox" aria-label="${date} ${s} ${times[slots.indexOf(s)]} ${arrivalTimes[slots.indexOf(s)]}入 ${mode.toUpperCase()}" data-date="${date}" data-slot="${s}" ${known&&(mode==='ng'?matrix[date].has(s):!matrix[date].has(s))?'checked':''}></label></td>`).join('')}</tr>`;
  }).join('')+'</tbody></table>';
+ grid.scrollLeft=left;
  setBusy(busy);
 }
 function renderEntries(entries){
@@ -78,7 +79,7 @@ $('availabilitySave').onclick=async()=>{
   const changed=days.filter(date=>touched.has(date)).map(date=>({date,slots:[...matrix[date]],note:note||saved.get(date)?.note||''}));
   const j=await Workspace.api('teacher_ng_api.php',{action:'grid',teacher:view.teacher,days:changed});
   renderEntries(j.entries||[]);$('availabilityNote').value='';
-  $('availabilityMessage').textContent=changed.length+'日分を保存しました。'+(j.notified?'直前の変更を管理者へ通知しました。':'');
+  $('availabilityMessage').textContent=changed.length+'日分を保存しました。'+(j.notified?'シフト変更を管理者へ通知しました。':'');
  }catch(e){$('availabilityMessage').textContent=e.message;}
  finally{setBusy(false);}
 };
