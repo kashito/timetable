@@ -71,7 +71,7 @@ if($_SERVER['REQUEST_METHOD']==='GET'){
   echo json_encode([
     'ok'=>true,
     'rows'=>readJson($addFile,[]),
-    'edits'=>readJson($editFile,[])
+    'edits'=>array_map(function($entry){unset($entry['_transfer']);return $entry;},readJson($editFile,[]))
   ],JSON_UNESCAPED_UNICODE);
   exit;
 }
@@ -92,6 +92,32 @@ if(!is_array($in)){
 $action=(string)($in['action']??'add');
 $row=is_array($in['row']??null)?$in['row']:[];
 
+if($action==='restoreTransfer'){
+ require_once __DIR__.'/lesson_links.php';require_once __DIR__.'/lesson_transfer.php';
+ $source=$in['sourceKey']??null;if(!is_string($source)||$source==='')staffFail('振替授業を選んでください。',400);
+ guardGroupedSource($source);
+ $edits=readJson($editFile,[]);
+ [$old]=lessonTransferMembers($edits,[$source],$in['transferId']??null);
+ [$date,$slot,$room,$times]=lessonTransferTarget($in['date']??null,$in['slot']??null,$in['room']??null);
+ $row=array_replace($old,['日付'=>$date,'時間番号'=>$slot,'教室'=>$room]);
+ if($slot!==$old['時間番号']){ // Preserve custom lesson duration and offsets when changing slots.
+  $from=$times[$old['時間番号']]??null;
+  $mins=function($v){if(!preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/D',$v))staffFail('元の授業時刻を確認してください。',409);return (int)substr($v,0,2)*60+(int)substr($v,3,2);};
+  if(!$from)staffFail('元の時間番号を確認してください。',409);
+  $offset=$mins($times[$slot][0])-$mins($from[0]);
+  $start=$mins(trim((string)($old['開始']??''))?:$from[0])+$offset;
+  $end=$mins(trim((string)($old['終了']??''))?:$from[1])+$offset;
+  if($start<0||$end>=1440||$end<=$start)staffFail('授業時刻が同じ日に収まるコマを選んでください。',400);
+  $row['開始']=sprintf('%02d:%02d',intdiv($start,60),$start%60);$row['終了']=sprintf('%02d:%02d',intdiv($end,60),$end%60);
+ }
+ foreach(policyRows() as $other)if(empty($other['日区分'])&&canonicalLessonKey(policyKey($other))===canonicalLessonKey(policyKey($row)))staffFail('同じ出欠・カルテに紐づく授業が既にあります。別のコマを選んでください。',409);
+ guardRoomSharing($row,$source,$in);
+ if(empty($in['overrideNg'])&&teacherNgConflict($ngFile,$row))policyConflict('ngConflict',($row['担当講師']??'').'先生は '.$date.' '.$slot.' がNG登録されています。それでも配置しますか？');
+ $edits[$source]=$row;
+ $GLOBALS['lessonTransferRestoreSources']=[$source];
+ if(!saveLessonMove($old,$row,$edits,$in))staffFail('振替を配置できませんでした。振替リストに残っています。',500);
+ echo json_encode(['ok'=>true,'sourceKey'=>$source],JSON_UNESCAPED_UNICODE);exit;
+}
 if($action==='delete'){
   $sourceKey=trim((string)($in['sourceKey']??''));
   if($sourceKey===''){

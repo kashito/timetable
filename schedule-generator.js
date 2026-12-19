@@ -819,6 +819,8 @@ async function populateModal(row,mode){
   $('saveAdd').textContent=mode==='edit'?'変更を保存':'授業を追加';
   $('deleteLesson').classList.toggle('hidden',mode!=='edit');
   $('deleteLesson').disabled=false;
+  $('generatorParkLesson')?.classList.toggle('hidden',mode!=='edit'||StaffAuth.user?.role!=='admin'||!!row['日区分']);
+  $('generatorTransferChoice')?.classList.toggle('hidden',mode!=='add'||StaffAuth.user?.role!=='admin');
   $('duplicateNextLesson').classList.toggle('hidden',mode!=='edit');
   $('repeatLesson').classList.toggle('hidden',mode!=='edit'||StaffAuth.user?.role!=='admin');
   $('duplicateNextLesson').disabled=false;
@@ -851,7 +853,7 @@ async function openEditModal(row){
   return populateModal(row,'edit');
 }
 
-let generatorModalSnapshot='',generatorModalSession=0,generatorSaveProgress=null;
+let generatorModalSnapshot='',generatorModalSession=0,generatorSaveProgress=null,generatorParking=false;
 function generatorModalState(){const ids=['fDate','fSlot','fRoomSelect','fRoomCustom','fClassSelect','fClassCustom','fTypeSelect','fTypeCustom','fPayrollCategory','fTeacherSelect','fTeacherCustom','fSubjectSelect','fSubjectCustom','fStart','fEnd','fCreateCount','fCreateMeal','fNote','fTeacherSharedMemo','generatorRecordMemo','generatorHomework','generatorDueHomework'];const s={};ids.forEach(id=>{const e=$(id);if(e)s[id]=e.value});if(window.HomeworkItemEditor){for(const id of ['generatorHomework','generatorDueHomework'])if($(id))s[id+':refs']=JSON.stringify(HomeworkItemEditor.refs({field:$(id)}).field);}document.querySelectorAll('.generator-att-select').forEach(e=>{s['att:'+e.dataset.name]=e.value;s['att-minutes:'+e.dataset.name]=AttendanceMinutes.value(e);});document.querySelectorAll('[data-lesson-invite]').forEach(e=>s['invite:'+e.value]=e.checked);return JSON.stringify(s)}
 function markGeneratorModalSnapshot(){generatorModalSnapshot=generatorModalState()}
 function generatorFieldsChanged(match){const a=JSON.parse(generatorModalSnapshot||'{}'),b=JSON.parse(generatorModalState());return Object.keys(b).some(k=>match(k)&&a[k]!==b[k]);}
@@ -870,6 +872,7 @@ function markGeneratorFieldsSaved(values,context){
   if(!generatorModalHasChanges()&&$('formMsg').textContent.startsWith('詳細に未保存の変更があります。'))$('formMsg').textContent='';
 }
 async function requestCloseModal(){
+  if(generatorParking)return;
   await window.GeneratorExtras?.flushAuto?.();
   if(window.SharedNotes?.busy($('fTeacherSharedMemo'))){$('teacherSharedMemoMsg').textContent='共有メモを保存中です。完了後に閉じてください。';return;}
   if($('modal').classList.contains('hidden')) return;
@@ -941,7 +944,7 @@ function showGeneratorSaveVerification(progress){
  }catch(e){$('formMsg').textContent='保存状況の確認失敗：'+e.message;}finally{button.disabled=false;}};
 }
 async function saveForm(){
-  if($('saveAdd').disabled)return;
+  if($('saveAdd').disabled||generatorParking)return;
   await window.GeneratorExtras?.waitAuto?.();
   const mode=$('fMode').value;
   const source=$('fSourceKey').value;
@@ -1037,6 +1040,7 @@ async function saveForm(){
 }
 
 async function deleteCurrentLesson(){
+  if(generatorParking)return;
   const sourceKey=String($('fSourceKey').value||'').trim();
   if(!sourceKey) return;
 
@@ -1276,6 +1280,7 @@ function applyGeneratorDisplay(state){
 }
 async function load(){
   try{
+    window.LessonTransferList?.list().catch(()=>{});
     const dataRequest=fetch('data_api.php?v='+Date.now(),{cache:'no-store'}).catch(()=>null);
     await Promise.all([window.LessonGroups?.ready,loadLessonVisibility(),window.Workspace?.refresh(),window.SchoolHolidays?.load()]);
     const dr=await dataRequest;
@@ -1367,6 +1372,44 @@ $('modal').addEventListener('click',e=>{
   generatorBackdropPressed=false;
   if(outside)requestCloseModal();
 });
+if($('generatorTransferList'))$('generatorTransferList').onclick=()=>LessonTransferList.open();
+if($('generatorPickTransfer'))$('generatorPickTransfer').onclick=()=>{
+  const date=$('fDate').value,slot=$('fSlot').value,room=getRoomValue();
+  if(!date||!SLOTS[slot]){$('formMsg').textContent='配置先の日付と時間番号を選んでください。';return;}
+  if(generatorModalHasChanges()&&!confirm('入力中の新規授業の代わりに、振替授業を配置しますか？'))return;
+  const position=window.GeneratorView?.capture(),display=captureGeneratorDisplay();
+  LessonTransferList.open({date,slot,room},async()=>{
+    forceCloseModal();
+    try{
+      await LessonGroups.refresh();await load();await window.LessonFixed?.refreshAll();
+      applyGeneratorDisplay(display);render({position});window.GeneratorView?.hold?.(position);
+      $('status').textContent='振替授業を配置しました。';
+    }catch(e){$('status').textContent='振替は保存済みです。コマ生成を開き直して確認してください。';}
+  });
+};
+if($('generatorParkLesson'))$('generatorParkLesson').onclick=async()=>{
+  if(generatorParking||$('saveAdd').disabled||$('deleteLesson').disabled)return;
+  const context=generatorSaveContext(),source=context.source,row=getRowBySourceKey(source);
+  if(!row)return;
+  await window.GeneratorExtras?.waitAuto?.();
+  if(generatorParking||$('saveAdd').disabled||$('deleteLesson').disabled||!generatorSaveIsCurrent(context))return;
+  if(generatorModalHasChanges()){$('formMsg').textContent='入力中の変更を先に保存してから振替リストへ移してください。';return;}
+  const saved=generatorEditView?.source===source?generatorEditView:null;
+  const position=saved?.position||window.GeneratorView?.capture(),display=saved?.display||captureGeneratorDisplay();
+  generatorParking=$('saveAdd').disabled=$('deleteLesson').disabled=$('generatorParkLesson').disabled=true;
+  $('formMsg').textContent='振替リストに移動中…';
+  try{
+    await LessonTransferList.park(row);
+    edits[source]={_deleted:true};
+    applyEdits();refreshChoices();applyGeneratorDisplay(display);forceCloseModal();render({position});window.GeneratorView?.hold?.(position);
+    $('status').textContent='振替リストに移しました。';
+    LessonTransferList.list().catch(()=>{});await window.LessonFixed?.refreshAll();
+  }catch(e){
+    if(!$('modal').classList.contains('hidden'))$('formMsg').textContent=e.message;
+  }finally{
+    generatorParking=$('saveAdd').disabled=$('deleteLesson').disabled=$('generatorParkLesson').disabled=false;
+  }
+};
 $('saveAdd').onclick=saveForm;
 $('deleteLesson').onclick=(e)=>{e.preventDefault();e.stopPropagation();deleteCurrentLesson();};
 $('duplicateNextLesson').onclick=duplicateLessonToNextSlot;

@@ -492,3 +492,9 @@ main{padding:12px}.panel{background:#fff;border:1px solid #dce3ee;border-radius:
 #modal #formMsg{max-height:20dvh!important;overflow-wrap:anywhere}
 #modal #generatorVerifySave{flex:none;min-height:40px;margin:4px 14px 8px}
 .generator-linked-time{display:inline-block;white-space:nowrap;margin-inline-start:4px;font-weight:700;font-variant-numeric:tabular-nums;color:#334155}
+
+.generator-transfer-bar{margin:8px 12px}.generator-transfer-bar button,#generatorPickTransfer,#generatorParkLesson{min-height:40px;font-weight:700}
+#generatorTransferChoice{padding:8px 0}
+.transfer-entries{padding:0;margin:0;list-style:none}
+.transfer-option{display:flex;align-items:center;gap:10px;padding:10px 12px;min-height:44px;border-bottom:1px solid #dbe5f0;overflow-wrap:anywhere}
+.transfer-option input{flex:none;margin:0}.transfer-option b{font-size:.8em;color:#334155}

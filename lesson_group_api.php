@@ -4,7 +4,7 @@ require_once __DIR__.'/lesson_roster.php';require_once __DIR__.'/attendance_minu
 header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store');
 $dir=__DIR__.'/data';$groups=lessonGroups();$allRows=policyRows();
 $method=$_SERVER['REQUEST_METHOD'];$in=$method==='GET'?$_GET:json_decode(file_get_contents('php://input'),true);if(!is_array($in))staffFail('入力形式が不正です',400);$action=$in['action']??'index';
-if($method==='GET'&&$action==='index'){$out=[];foreach($groups as $g)if(!empty($g['active']))$out[]=groupSummary($g,groupRows($g,$allRows));echo json_encode(['ok'=>true,'groups'=>$out],JSON_UNESCAPED_UNICODE);exit;}
+if($method==='GET'&&$action==='index'){$out=[];foreach($groups as $g)if(!empty($g['active'])){$visible=groupRows($g,$allRows);if(count($visible)===count($g['sources']))$out[]=groupSummary($g,$visible);}echo json_encode(['ok'=>true,'groups'=>$out],JSON_UNESCAPED_UNICODE);exit;}
 $actor=staffRequire($method!=='GET'&&$action!=='save');
 $records=readJsonStrict($dir.'/lesson_records.json');$states=readJsonStrict($dir.'/class_state.json');
 function lgVersion($g,$rows,$record,$states){$memberStates=[];foreach($rows as $r){$k=canonicalLessonKey(policyKey($r));$memberStates[$k]=$states[$k]??[];}$dir=__DIR__.'/data';$students=readJsonStrict($dir.'/student_master.json',readJsonStrict($dir.'/schedule_data.json')['students']??[]);$class=$rows[0]['クラス']??'';$roster=array_values(array_filter($students,fn($r)=>($r['クラス']??'')===$class));$directory=readJsonStrict($dir.'/directory_state.json');return hash('sha256',json_encode([$g,$rows,homeworkRevisionRecord($record),$memberStates,$roster,$directory['hiddenStudents']??[],$directory['hiddenStudentFrom']??[]],JSON_UNESCAPED_UNICODE));}
@@ -25,7 +25,11 @@ if($method==='POST'&&$action==='create'){
  if(!safeDataTransaction([$dir.'/lesson_groups.json'=>$groups,$dir.'/lesson_records.json'=>$records]))staffFail('連結を保存できません',500);echo json_encode(['ok'=>true,'group'=>groupSummary($g,$rows)],JSON_UNESCAPED_UNICODE);exit;
 }
 $id=(string)($in['id']??'');$g=$groups[$id]??null;if(!$g)staffFail('連結した授業が見つかりません',404);$rows=groupRows($g,$allRows);if(empty($g['active']))$rows=$g['snapshot']??$rows;
-if(!empty($g['active'])&&count($rows)!==count($g['sources']))staffFail('連結中の授業が変更されています。管理者に確認してください。',409);
+if(!empty($g['active'])&&count($rows)!==count($g['sources'])){
+ $edits=readJsonStrict($dir.'/edited_lessons.json');$first=$g['sources'][0]??'';
+ if(!empty($edits[$first]['_transfer']))staffFail('この連結授業は振替リストにあります。コマ生成から配置できます。',409);
+ staffFail('連結中の授業が変更されています。管理者に確認してください。',409);
+}
 $key=$g['key'];$record=commonGroupRecord($g,$records,$rows);$version=lgVersion($g,$rows,$record,$states);
 if($method==='GET'&&$action==='detail'){
  $record=homeworkDecorateRecord($key,$record,$rows);

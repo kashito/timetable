@@ -24,7 +24,16 @@ function safeDataBackup($file) {
   @chmod($dest,0664); return true; // Never delete old snapshots automatically.
 }
 function studentNgBeforeWrite($changes){
- if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'||!is_file(__DIR__.'/data/student_ng.php'))return;
+ if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST')return;
+ $dir=__DIR__.'/data';$editsFile=$dir.'/edited_lessons.json';
+ if(array_intersect([$editsFile,$dir.'/added_lessons.json',$dir.'/schedule_data.json'],array_keys($changes))){
+  $current=readJsonStrict($editsFile);$next=$changes[$editsFile]??$current;
+  foreach([$current,$next] as $edits)foreach($edits as $entry)if(!empty($entry['_transfer'])){
+   require_once __DIR__.'/lesson_policy.php';require_once __DIR__.'/lesson_transfer.php';
+   lessonTransferReserve($current,$next,$changes);break 2;
+  }
+ }
+ if(!is_file($dir.'/student_ng.php'))return;
  $watched=['schedule_data.json','added_lessons.json','edited_lessons.json','student_master.json','class_state.json','directory_state.json','lesson_groups.json'];
  if(!array_intersect($watched,array_map('basename',array_keys($changes))))return;
  require_once __DIR__.'/student_ng_rules.php';studentNgGuardChanges($changes);

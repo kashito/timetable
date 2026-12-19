@@ -1,11 +1,11 @@
 <?php require_once __DIR__.'/admin_page_guard.php'; requireAdminPage('schedule_generator.html'); ?>
 <!doctype html>
 <html lang="ja">
-<head><script src="lesson-autosave.js?v=20261218-karte-save"></script><link rel="stylesheet" href="teacher-ng-conflicts.css?v=20261213-chip"><script defer src="teacher-ng-conflicts.js?v=20261213-chip"></script><script src="staff-auth.js?v=20261218-karte-save" data-staff="required"></script><script src="workspace-ui.js?v=20261106-withdrawal"></script><link rel="stylesheet" href="homework-editor.css?v=20261107-mobile-details"><script defer src="homework-editor.js?v=20261218-assignment"></script><script src="lesson-groups.js?v=20261212-delete-view"></script><script src="history-window.js?v=20261212-delete-view"></script>
+<head><script src="lesson-autosave.js?v=20261218-karte-save"></script><link rel="stylesheet" href="teacher-ng-conflicts.css?v=20261213-chip"><script defer src="teacher-ng-conflicts.js?v=20261213-chip"></script><script src="staff-auth.js?v=20261219-transfer" data-staff="required"></script><script src="workspace-ui.js?v=20261106-withdrawal"></script><link rel="stylesheet" href="homework-editor.css?v=20261107-mobile-details"><script defer src="homework-editor.js?v=20261218-assignment"></script><script src="lesson-groups.js?v=20261212-delete-view"></script><script src="history-window.js?v=20261212-delete-view"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>コマ生成・授業管理2026</title>
-<link rel="stylesheet" href="schedule-generator.css?v=20261212-linked-times"><link rel="stylesheet" href="lesson-invitations.css?v=20261003-invites"><script src="lesson-invitations.js?v=20261003-invites"></script><link rel="stylesheet" href="lesson-resize.css?v=20261002-r1"><link rel="stylesheet" href="lesson-message-preview.css?v=20261002-r1">
+<link rel="stylesheet" href="schedule-generator.css?v=20261219-transfer"><link rel="stylesheet" href="lesson-invitations.css?v=20261003-invites"><script src="lesson-invitations.js?v=20261003-invites"></script><link rel="stylesheet" href="lesson-resize.css?v=20261002-r1"><link rel="stylesheet" href="lesson-message-preview.css?v=20261002-r1">
 <script src="vendor/xlsx.full.min.js"></script>
 
 <style id="generator-nowline-modal-layer-fix">
@@ -140,6 +140,7 @@ body:has(#modal:not(.hidden)) .generator-today-nowline,body:has(#modal:not(.hidd
     </div>
   </section>
 
+  <div class="generator-transfer-bar"><button id="generatorTransferList" type="button" aria-haspopup="dialog">振替リスト<span id="generatorTransferCount"></span></button></div>
   <div id="status">データを読み込んでいます…</div>
   <div id="gridWrap"><div id="grid" data-homework-summary-mode="due"></div></div>
 </main>
@@ -156,6 +157,7 @@ body:has(#modal:not(.hidden)) .generator-today-nowline,body:has(#modal:not(.hidd
       <label>日付<input id="fDate" type="date"></label>
       <label>時間番号<select id="fSlot"><option value="①">①</option><option value="②">②</option><option value="③">③</option><option value="④">④</option><option value="⑤">⑤</option><option value="⑥">⑥</option><option value="⑦">⑦</option><option value="⑧">⑧</option><option value="⑨">⑨</option><option value="⑩">⑩</option><option value="⑪">⑪</option></select></label>
       <div id="generatorPublicMessagePreview" class="lesson-public-message-preview wide" hidden><strong>📢 生徒へのメッセージ</strong><span></span></div>
+      <div id="generatorTransferChoice" class="wide hidden"><button id="generatorPickTransfer" type="button" aria-haspopup="dialog">振替授業を選ぶ</button></div>
       <div id="generatorCreateOptions" class="wide hidden" style="padding:12px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc">
         <label>追加するコマ数<select id="fCreateCount"><option value="1">1コマ</option></select></label>
         <label id="generatorCreateMeal" hidden>途中の食事休憩<select id="fCreateMeal"><option value="0">なし</option><option value="1">あり（途中で食事休憩が入ります）</option></select></label>
@@ -238,6 +240,7 @@ body:has(#modal:not(.hidden)) .generator-today-nowline,body:has(#modal:not(.hidd
 
     </div><div id="formMsg"></div>
     <div class="modal-actions">
+      <button id="generatorParkLesson" type="button" class="hidden">振替リストへ</button>
       <button id="deleteLesson" type="button" class="danger hidden">この授業を削除</button>
       <button id="repeatLesson" type="button" class="duplicate-next hidden" data-admin>連続配置（日付を選択）</button>
       <button id="duplicateNextLesson" type="button" class="duplicate-next hidden">次のコマへ複製（複数可）</button>
@@ -248,9 +251,17 @@ body:has(#modal:not(.hidden)) .generator-today-nowline,body:has(#modal:not(.hidd
   </div>
 </div>
 
+<dialog id="generatorTransferDialog" class="ws-dialog" aria-labelledby="generatorTransferTitle">
+  <div class="ws-dialog-inner">
+    <div class="ws-dialog-head"><h2 id="generatorTransferTitle">振替リスト</h2><button type="button" class="ws-button" data-transfer-close>閉じる</button></div>
+    <div class="ws-dialog-body"><p data-transfer-target></p><ul class="transfer-entries" data-transfer-items></ul></div>
+    <div class="ws-dialog-foot"><span class="ws-message" data-transfer-message role="status"></span><button type="button" class="ws-button primary" data-transfer-place hidden disabled>このコマに配置</button></div>
+  </div>
+</dialog>
+<script src="lesson-transfer-list.js?v=20261219-transfer"></script>
 <script src="teacher-ng-guard.js?v=20260910-r1"></script>
 <script src="school-holidays.js?v=20260912-r23"></script>
-<script src="generator-tools.js?v=20261218-karte-save"></script><script src="lesson-resize.js?v=20261128-vertical"></script><script src="schedule-generator.js?v=20261219-delete-anchor"></script>
+<script src="generator-tools.js?v=20261218-karte-save"></script><script src="lesson-resize.js?v=20261128-vertical"></script><script src="schedule-generator.js?v=20261219-transfer"></script>
 
 
 <script id="generator-nowline-today-only-v2">
