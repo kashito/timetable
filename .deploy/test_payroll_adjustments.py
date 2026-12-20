@@ -43,6 +43,50 @@ class PayrollAdjustmentsTests(fixture.LessonCreationTests):
         self.rates[1]['amount']=1000;self.write('payroll_rates.json',self.rates);changed=self.model();self.assertEqual(changed['unmatchedCount'],1);self.assertIsNone(changed['finalPay']);self.assertEqual(changed['unmatched'][0]['finalCount'],0)
         before=self.snapshot();self.assertEqual(self.save(changed)[0],409);self.assertEqual(before,self.snapshot());code,reset=self.save(changed,action='reset');self.assertEqual(code,200,reset);self.assertEqual(reset['finalPay'],9200)
         before=self.snapshot();self.assertEqual(self.save(reset,{self.group(reset,'小学生',1000)['id']:9007199254740})[0],400);self.assertEqual(before,self.snapshot())
+    def test_end_extension_counts_full_periods_in_both_payroll_views(self):
+        row=fixture.row(1)
+        row.update(日付='2026-10-05',クラス='小5',担当講師=self.a,_追加ID='extended')
+        self.write('added_lessons.json',[row]);self.write('lesson_groups.json',{})
+        source='ADD:extended';path='payroll_api.php?includeSchedule=1'
+        def change(start,end,target):
+            status,result=self.post('lesson_resize_api.php',dict(sourceKey=source,edge='end',time=target,expectedStart=start,expectedEnd=end))
+            self.assertEqual(status,200,result)
+        def check(count,extra):
+            data=self.model();self.assertEqual((data['plannedCount'],data['finalCount'],data['plannedPay']),(count,count,count*1000))
+            status,result=self.request(path);self.assertEqual(status,200,result)
+            effective=next(r for r in result['schedule'] if r['_sourceKey']==source)
+            self.assertEqual(effective['時間番号'],'②')
+            self.assertEqual(effective['_payrollExtensionSlots'],extra)
+        check(1,[])
+        change('14:20','15:00','16:05');check(2,['③'])
+        change('14:20','16:05','16:40');check(3,['③','④'])
+        model=self.model();override=self.group(model,'小学生',1000)
+        code,fixed=self.save(model,{override['id']:4});self.assertEqual(code,200,fixed)
+        change('14:20','16:40','15:00')
+        result=self.model();self.assertEqual((result['plannedCount'],result['finalCount']),(1,4))
+        self.assertEqual(self.request(path,client=self.client())[0],401)
+        self.assertEqual(self.request(path,client=self.teacher)[0],403)
+
+    def test_linked_member_not_counted_twice_and_preceding_period_counted(self):
+        rows=[]
+        for idx in (1,2):
+            r=fixture.row(idx);source='linked-'+str(idx)
+            r.update(日付='2026-10-05',クラス='小5',担当講師=self.a,_追加ID=source,_sourceKey='ADD:'+source)
+            rows.append(r)
+        rows[0].update(開始='13:30',終了='15:50')
+        rows[1]['終了']='16:40'
+        gid='a'*24
+        self.write('added_lessons.json',rows)
+        self.write('lesson_groups.json',{gid:dict(id=gid,key='GROUP:'+gid,sources=[r['_sourceKey'] for r in rows],snapshot=rows,active=True,mealBreak=False)})
+        model=self.model();self.assertEqual((model['plannedCount'],model['plannedPay']),(4,4000))
+        # Same teacher's explicitly registered period wins and uses its own rate.
+        other=fixture.row(3);other.update(日付='2026/10/5',クラス='小6',担当講師=self.a,_追加ID='other')
+        self.write('added_lessons.json',rows+[other])
+        model=self.model();self.assertEqual((model['plannedCount'],model['plannedPay']),(4,4500))
+        other['担当講師']=self.b;self.write('added_lessons.json',rows+[other])
+        self.assertEqual((self.model()['plannedCount'],self.model()['plannedPay']),(4,4000))
+        self.assertEqual(self.model(self.b)['plannedCount'],1)
+
     def test_existing_rate_precedence_missing_rate_reference_and_admin_only(self):
         self.write('payroll_rates.json',[dict(teacher=self.a,**{'class':'小5'},category='高校生',amount=999)]+self.rates);self.assertEqual(self.model()['plannedPay'],9700)
         settings=dict(schema=1,initialAdminName='Synthetic admin',payrollExcludedNames=[self.a],teacherToneRules=[]);self.write('site_private_settings.php',settings);self.assertTrue(self.model()['excludedFromTotal'])

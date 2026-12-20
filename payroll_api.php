@@ -18,7 +18,12 @@ function readRates($file) {
   return is_array($j) ? $j : [];
 }
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-  echo json_encode(['ok'=>true,'rates'=>readRates($file)], JSON_UNESCAPED_UNICODE);
+  $body=['ok'=>true,'rates'=>readRates($file)];
+  if(($_GET['includeSchedule']??'')==='1'){
+    require_once __DIR__.'/payroll_lesson_link.php';
+    $body['schedule']=payrollWithExtendedPeriods(policyRows());
+  }
+  echo json_encode($body, JSON_UNESCAPED_UNICODE);
   exit;
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
