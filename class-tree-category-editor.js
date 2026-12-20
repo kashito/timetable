@@ -6,13 +6,14 @@ const toolbar=document.createElement('div'), form=document.createElement('div');
 toolbar.className='class-tree-editbar';toolbar.hidden=true;
 toolbar.innerHTML='<button type="button" id="classTreeEdit">分類を編集</button><span role="status" id="classTreeEditStatus"></span>';
 form.className='class-tree-move';form.hidden=true;
-form.innerHTML='<strong id="classTreeMoveTitle"></strong><label>分類<input id="classTreeMoveRoot" maxlength="40" list="classTreeRootChoices" autocomplete="off"></label><datalist id="classTreeRootChoices"></datalist><label>学年・小分類（任意）<input id="classTreeMoveSub" maxlength="40" list="classTreeSubChoices" autocomplete="off"></label><datalist id="classTreeSubChoices"></datalist><div><button type="button" id="classTreeMoveSave">移動を保存</button><button type="button" id="classTreeMoveReset">自動分類に戻す</button><button type="button" id="classTreeMoveCancel">キャンセル</button></div>';
+form.innerHTML='<strong id="classTreeMoveTitle"></strong><span id="classTreeMoveCurrent" class="class-tree-move-current"></span><label class="class-tree-destination">移動先の分類<select id="classTreeMoveDestination"></select></label><div id="classTreeNewCategory" hidden><label>新しい分類名<input id="classTreeMoveRoot" maxlength="40" autocomplete="off"></label><label>学年・小分類（任意）<input id="classTreeMoveSub" maxlength="40" autocomplete="off"></label></div><div><button type="button" id="classTreeMoveSave">移動を保存</button><button type="button" id="classTreeMoveReset">自動分類に戻す</button><button type="button" id="classTreeMoveCancel">キャンセル</button></div>';
 list.before(toolbar,form);
-const el=id=>document.getElementById(id), edit=el('classTreeEdit'), root=el('classTreeMoveRoot'), sub=el('classTreeMoveSub');
+const el=id=>document.getElementById(id), edit=el('classTreeEdit'), root=el('classTreeMoveRoot'), sub=el('classTreeMoveSub'),destination=el('classTreeMoveDestination'),newCategory=el('classTreeNewCategory');
 let paths=Object.create(null), editing=false, busy=false, dragging='', selected='', requestNumber=0;
 const admin=()=>window.StaffAuth?.user?.role==='admin';
 const say=text=>{el('classTreeEditStatus').textContent=text;};
-const choices=(id,values)=>el(id).replaceChildren(...[...new Set(values)].map(v=>new Option(v,v)));
+const createValue='new-category';
+const pathLabel=path=>path.join(' › ');
 function closeMove(){selected='';form.hidden=true;}
 async function request(payload){
  const response=await fetch('class_tree_api.php',payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{cache:'no-store'});
@@ -29,28 +30,44 @@ function decorate(){
   button.setAttribute('aria-label',name+'の分類を変更');
  }
 }
-function updateSubChoices(){
- const key=root.value.trim(),max=key==='小学生'?6:key==='中学生'||key==='高校生'?3:0;
- choices('classTreeSubChoices',[...Array.from({length:max},(_,i)=>(i+1)+'年生'),...picker.names().map(picker.groupPath).filter(p=>p[0]===key&&p[1]).map(p=>p[1])]);
+function existingDestinations(){
+ const all=new Map(),add=path=>{
+  if(!Array.isArray(path)||!path.length||path.length>2||path.some(x=>typeof x!=='string'||!x.trim()))return;
+  path.forEach((_,i)=>{const p=path.slice(0,i+1);all.set(JSON.stringify(p),p);});
+ };
+ for(const name of picker.names())add(picker.groupPath(name));
+ for(const path of Object.values(paths))add(path);
+ for(const root of picker.rootsDefault){
+  add([root]);
+  const max=root==='小学生'?6:root==='中学生'||root==='高校生'?3:0;
+  for(let grade=1;grade<=max;grade++)add([root,grade+'年生']);
+ }
+ const rank=x=>picker.rootsDefault.includes(x)?picker.rootsDefault.indexOf(x):picker.rootsDefault.length;
+ const cmp=(a,b)=>a.localeCompare(b,'ja',{numeric:true});
+ return [...all.values()].sort((a,b)=>rank(a[0])-rank(b[0])||cmp(a[0],b[0])||cmp(a[1]||'',b[1]||''));
 }
 function pickMove(name){
  if(!picker.names().includes(name))return;
- selected=name;const [category,smaller]=picker.groupPath(name);form.hidden=false;
+ selected=name;const current=picker.groupPath(name);form.hidden=false;
  el('classTreeMoveTitle').textContent=name+' の分類を変更';
- choices('classTreeRootChoices',[...picker.rootsDefault,...picker.names().map(name=>picker.groupPath(name)[0])]);
- root.value=category;sub.value=smaller||'';updateSubChoices();el('classTreeMoveReset').hidden=!Object.hasOwn(paths,name);root.focus();
+ el('classTreeMoveCurrent').textContent='現在：'+pathLabel(current);
+ destination.replaceChildren(...existingDestinations().map(path=>new Option(pathLabel(path),JSON.stringify(path))),new Option('＋ 新しい分類を作る…',createValue));
+ destination.value=JSON.stringify(current);
+ root.value=sub.value='';newCategory.hidden=true;
+ el('classTreeMoveReset').hidden=!Object.hasOwn(paths,name);
+ destination.focus();
 }
 async function persist(name,path){
  if(!editing||!admin()||busy||!picker.names().includes(name))return;
  if(path?.some(x=>!x||new TextEncoder().encode(x).length>120)){say('分類名は40文字程度までで入力してください。');return;}
- if(path&&JSON.stringify(path)===JSON.stringify(picker.groupPath(name))){closeMove();return;}
- busy=true;edit.disabled=true;form.querySelectorAll('button,input').forEach(e=>{e.disabled=true;});say('保存中…');
+ if(path&&JSON.stringify(path)===JSON.stringify(picker.groupPath(name))){say('現在と同じ分類です。');return;}
+ busy=true;edit.disabled=true;form.querySelectorAll('button,input,select').forEach(e=>{e.disabled=true;});say('保存中…');
  try{
   paths=await request({name,path});const next=picker.groupPath(name);picker.openCategory(next);
   closeMove();search.value='';picker.render();say('「'+name+'」を「'+next.join(' › ')+'」に移動しました。');
   [...list.querySelectorAll('[data-category-move]')].find(b=>b.dataset.categoryMove===name)?.focus({preventScroll:true});
  }catch(e){say(e.message||'分類を保存できませんでした。');}
- finally{busy=false;edit.disabled=false;form.querySelectorAll('button,input').forEach(e=>{e.disabled=false;});}
+ finally{busy=false;edit.disabled=false;form.querySelectorAll('button,input,select').forEach(e=>{e.disabled=false;});}
 }
 async function open(){
  editing=false;closeMove();say('');edit.textContent='分類を編集';toolbar.hidden=!admin();edit.disabled=true;dialog.classList.remove('is-editing');picker.render();
@@ -66,8 +83,15 @@ edit.onclick=()=>{
  editing=!editing;dialog.classList.toggle('is-editing',editing);edit.textContent=editing?'編集を終了':'分類を編集';closeMove();
  say(editing?'クラスを移動先の見出しにドラッグするか、「移動」を押してください。':'');picker.render();
 };
-root.oninput=updateSubChoices;
-el('classTreeMoveSave').onclick=()=>{const category=root.value.trim(),smaller=sub.value.trim();if(!category){say('分類名を入力してください。');root.focus();return;}void persist(selected,smaller?[category,smaller]:[category]);};
+destination.onchange=()=>{newCategory.hidden=destination.value!==createValue;if(!newCategory.hidden)root.focus();};
+el('classTreeMoveSave').onclick=()=>{
+ if(destination.value===createValue){
+  const category=root.value.trim(),smaller=sub.value.trim();
+  if(!category){say('分類名を入力してください。');root.focus();return;}
+  void persist(selected,smaller?[category,smaller]:[category]);return;
+ }
+ if(destination.value)void persist(selected,JSON.parse(destination.value));
+};
 el('classTreeMoveReset').onclick=()=>void persist(selected,null);
 el('classTreeMoveCancel').onclick=()=>{const name=selected;closeMove();[...list.querySelectorAll('[data-category-move]')].find(b=>b.dataset.categoryMove===name)?.focus();};
 list.addEventListener('click',e=>{const button=e.target.closest('[data-class-value],[data-category-move]');if(editing&&!busy&&button)pickMove(button.dataset.categoryMove||button.dataset.classValue);});

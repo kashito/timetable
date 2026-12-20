@@ -18,3 +18,8 @@
 .class-tree-editbar button,.class-tree-move button,.class-tree-move-button{border:1px solid #a2b7c9;border-radius:7px;background:#fff;color:#18314b;padding:6px 9px;min-height:36px;cursor:pointer}
 .class-tree-move:not([hidden]){display:flex;align-items:end;flex-wrap:wrap;gap:6px 10px}.class-tree-move strong{flex-basis:100%}.class-tree-move label{flex:1 1 130px;min-width:0;font:13px/1.5 system-ui}.class-tree-move input{display:block;width:100%;box-sizing:border-box;padding:6px;font-size:16px}.class-tree-move button{margin:2px}
 .class-tree-row{display:flex;align-items:center;gap:6px}.class-tree-row .class-tree-choice{min-width:0;flex:1;overflow-wrap:anywhere}.class-tree-move-button{flex:none;min-height:44px}.is-editing .class-tree-choice{cursor:grab}.class-tree-drop-target>summary{outline:2px dashed #1658a0;background:#d5eaff}
+
+.class-tree-move-current{flex-basis:100%;font-size:13px;color:#47637b;overflow-wrap:anywhere}
+.class-tree-move .class-tree-destination{flex:1 0 100%}
+.class-tree-move select{display:block;width:100%;max-width:100%;box-sizing:border-box;padding:7px;border:1px solid #9eb5c9;border-radius:7px;color:#18314b;background-color:white;font-size:16px;min-height:42px}
+#classTreeNewCategory:not([hidden]){flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px 10px}
