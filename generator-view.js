@@ -83,19 +83,32 @@
       document.getElementById('generatorCompactFilters').textContent=filters.join(' ／ ')||'すべての予定';
       document.getElementById('generatorCompactStatus').textContent=document.getElementById('status')?.textContent||'';
     }
-    function size(){document.documentElement.style.setProperty('--generator-viewbar-height',bar.getBoundingClientRect().height+'px');}
+    function syncTogglePosition(){
+      // Only the small toggle follows scrolling; the calendar toolbar keeps leaving the screen.
+      button.classList.toggle('generator-header-toggle-floating',bar.getBoundingClientRect().bottom<=0);
+    }
+    function size(){
+      document.documentElement.style.setProperty('--generator-viewbar-height',bar.getBoundingClientRect().height+'px');
+      syncTogglePosition();
+    }
     function apply(){
       document.documentElement.classList.toggle('generator-focused',collapsed);
       button.textContent=collapsed?'上部メニューを開く':'上部を折りたたむ';
       button.setAttribute('aria-expanded',String(!collapsed));summary();size();
     }
     button.addEventListener('click',()=>{
+      const position=window.scrollY>bar.offsetHeight?capture():null;
       collapsed=!collapsed;try{localStorage.setItem(preference,collapsed?'1':'0');}catch(e){}
-      apply();if(collapsed)window.scrollTo({top:0,behavior:'instant'});
+      apply();
+      if(position?.anchor)restore(position,{initial:false});
+      syncTogglePosition();
     });
     document.addEventListener('change',summary);
     const status=document.getElementById('status');if(status)new MutationObserver(summary).observe(status,{childList:true,characterData:true,subtree:true});
-    new ResizeObserver(size).observe(bar);apply();
+    window.addEventListener('scroll',syncTogglePosition,{passive:true});
+    window.addEventListener('resize',syncTogglePosition,{passive:true});
+    if(typeof ResizeObserver==='function')new ResizeObserver(size).observe(bar);
+    apply();
   }
   install().catch(error=>console.warn('上部メニューの表示設定を読み込めませんでした',error));
 })();

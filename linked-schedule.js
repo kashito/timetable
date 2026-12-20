@@ -21,8 +21,12 @@
  function attributes(r){return r._linked?`data-resize-first-end="${Workspace.esc(r._linked.members[0].end)}" data-resize-last-start="${Workspace.esc(r._linked.members.at(-1).start)}" data-linked-partial="${r._linked.partial?1:0}" data-linked-id="${Workspace.esc(r._linked.id)}" data-linked-keys="${Workspace.esc(JSON.stringify(r._linked.keys))}" data-linked-slots="${Workspace.esc(JSON.stringify(r._linked.slots))}"`:'';}
  function controls(r){return ''; } // A merged lesson has one shared pair of controls.
 
- function lanes(rows){const units=merge(rows).map(r=>({row:r,start:slots.indexOf(r.slot),end:slots.indexOf(r._linked?.members.at(-1).slot||r.slot)})).sort((a,b)=>a.start-b.start||b.end-a.end),tracks=[];
-  for(const u of units){let lane=tracks.findIndex(t=>{for(let i=u.start;i<=u.end;i++)if(t[i])return false;return true;});if(lane<0){lane=tracks.length;tracks.push([]);}for(let i=u.start;i<=u.end;i++)tracks[lane][i]=u;u.lane=lane;}return {units,count:Math.max(1,tracks.length)};
+ function lanes(rows,coverage){const units=merge(rows).map(row=>{
+  const start=slots.indexOf(row.slot),end=slots.indexOf(row._linked?.members.at(-1).slot||row.slot);
+  const span=coverage?.(row,start,end)||{first:start,last:end};
+  return {row,start,end,first:span.first,last:span.last};
+ }).sort((a,b)=>a.first-b.first||b.last-a.last||a.start-b.start),tracks=[];
+  for(const u of units){let lane=tracks.findIndex(t=>{for(let i=u.first;i<=u.last;i++)if(t[i])return false;return true;});if(lane<0){lane=tracks.length;tracks.push([]);}for(let i=u.first;i<=u.last;i++)tracks[lane][i]=u;u.lane=lane;}return {units,count:Math.max(1,tracks.length)};
  }
  function layout(){const grid=document.querySelector('.teacher-room-calendar');if(!grid)return;
   for(const card of grid.querySelectorAll('.event[data-linked-keys]')){const cell=card.closest('.generator-slot'),ss=JSON.parse(card.dataset.linkedSlots),last=[...grid.querySelectorAll('.generator-slot')].find(c=>c.dataset.date===cell.dataset.date&&c.dataset.room===cell.dataset.room&&c.dataset.slot===ss.at(-1));if(!last)continue;

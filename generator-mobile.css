@@ -26,7 +26,7 @@
  .generator-mobile-slot-label small{color:#415d79;background:#e9f0f8;padding:1px 5px;border-radius:4px}
  #gridWrap #grid .generator-linked-track{height:auto;min-width:0}
  #gridWrap #grid .generator-linked-track:empty{display:none}
- #gridWrap #grid .generator-slot .lesson{height:auto!important;min-height:0!important;width:100%;max-width:100%;margin:0!important;padding:9px 10px!important;display:block;top:auto!important;overflow-wrap:anywhere}
+ #gridWrap #grid .generator-slot .lesson{position:relative!important;height:auto!important;min-height:0!important;width:100%;max-width:100%;margin:0!important;padding:9px 10px!important;display:block;top:auto!important;overflow-wrap:anywhere}
  #gridWrap #grid .generator-slot .lesson>:is(strong,div:not(.lesson-list-actions)){display:block;white-space:normal;overflow:visible;line-height:1.45}
  #gridWrap #grid .generator-slot .lesson>strong{font-size:15px}
  #gridWrap #grid .generator-slot .lesson .lesson-list-actions{position:static!important;margin:5px 0 0;display:flex;flex-flow:row wrap;justify-content:flex-start!important;width:auto;gap:5px}

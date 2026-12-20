@@ -33,3 +33,9 @@ body:has(#gridWrap),html.generator-focused body{overflow:visible!important}
 body:has(#gridWrap)>.workspace-nav,body:has(#gridWrap)>header,body:has(#gridWrap) #generatorViewBar{position:static!important}
 html.generator-focused main{height:auto!important}
 body #gridWrap,html.generator-focused #gridWrap{height:auto!important;max-height:none!important;overflow-x:auto;overscroll-behavior-y:auto;scrollbar-gutter:auto}
+
+/* Keep the existing toggle reachable without pinning the full date toolbar. */
+#generatorHeaderToggle.generator-header-toggle-floating{
+  position:fixed;top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));
+  min-height:40px;z-index:91;box-shadow:0 2px 8px #18314b38;
+}

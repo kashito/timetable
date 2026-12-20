@@ -6,7 +6,7 @@
   '⑤':['16:50','17:30'],'⑥':['17:40','18:20'],'⑦':['18:30','19:10'],'⑧':['19:20','20:00'],
   '⑨':['20:10','20:50'],'⑩':['21:00','21:40'],'⑪':['21:50','22:30']
  };
- const minutes=value=>{const m=String(value||'').match(/^(\d{2}):(\d{2})$/);return m?Number(m[1])*60+Number(m[2]):NaN};
+ const minutes=value=>{const m=String(value||'').match(/^(\d{1,2}):([0-5]\d)$/);return m&&Number(m[1])<24?Number(m[1])*60+Number(m[2]):NaN};
  const time=value=>String(Math.floor(value/60)).padStart(2,'0')+':'+String(value%60).padStart(2,'0');
  const snap=(value,min,max)=>Math.max(min,Math.min(max,Math.round(value/5)*5));
  function slots(card){try{return JSON.parse(card.dataset.linkedSlots||'null')||[card.dataset.slot]}catch{return [card.dataset.slot]}}
@@ -22,8 +22,8 @@
   const cells=rowCells(card);if(!cells.length)return null;
   return cells.find(cell=>{const r=innerRect(cell);return clientX>=r.left&&clientX<=r.right})||(clientX<innerRect(cells[0]).left?cells[0]:cells.at(-1));
  }
- function cellForTime(card,value,edge){
-  const m=minutes(value),cells=rowCells(card);if(!cells.length)return null;
+ function cellForTime(cells,value,edge){
+  const m=minutes(value);if(!cells.length||!Number.isFinite(m))return null;
   const exact=cells.find(cell=>{const pair=SLOT_TIMES[cell.dataset.slot];return m>=minutes(pair[0])&&m<=minutes(pair[1])});
   if(exact)return exact;
   return cells.reduce((best,cell)=>{const pair=SLOT_TIMES[cell.dataset.slot],point=edge==='start'?minutes(pair[0]):minutes(pair[1]);return Math.abs(m-point)<best.distance?{cell,distance:Math.abs(m-point)}:best},{cell:cells[0],distance:Infinity}).cell;
@@ -33,19 +33,35 @@
   const left=rect.left+(parseFloat(css.paddingLeft)||0),right=rect.right-(parseFloat(css.paddingRight)||0);
   return {left,right,width:Math.max(1,right-left)};
  }
- function geometry(card,start=card.dataset.start,end=card.dataset.end){
-  const first=cellForTime(card,start,'start'),last=cellForTime(card,end,'end'),origin=card.closest('.generator-slot');
+ function geometry(card,start=card.dataset.start,end=card.dataset.end,cells=rowCells(card)){
+  const first=cellForTime(cells,start,'start'),last=cellForTime(cells,end,'end'),origin=card.closest('.generator-slot');
   if(!first||!last||!origin)return null;
   const a=innerRect(first),b=innerRect(last),o=innerRect(origin),firstNom=SLOT_TIMES[first.dataset.slot],lastNom=SLOT_TIMES[last.dataset.slot];
   const left=a.left+a.width*Math.max(0,Math.min(40,minutes(start)-minutes(firstNom[0])))/40;
   const right=b.left+b.width*Math.max(0,Math.min(40,minutes(end)-minutes(lastNom[0])))/40;
   return {first,last,a,b,o,left,right};
  }
- function paint(card,start,end){
-  if(verticalGenerator(card)){card.style.removeProperty('margin-left');card.style.removeProperty('width');return;}
-  const g=geometry(card,start,end);if(!g)return;
+ function paint(card,start,end,cells){
+  if(verticalGenerator(card)){card.style.removeProperty('margin-left');card.style.removeProperty('width');return true;}
+  const g=geometry(card,start,end,cells);if(!g||g.right<=g.left)return false;
   card.style.setProperty('margin-left',(g.left-g.o.left)+'px','important');
   card.style.setProperty('width',Math.max(24,g.right-g.left)+'px','important');
+  return true;
+ }
+ function layoutGenerator(grid){
+  const lanes=new Map(),laneKey=cell=>JSON.stringify([cell.dataset.date,cell.dataset.room]);
+  for(const cell of grid.querySelectorAll('.generator-slot')){
+   const key=laneKey(cell);if(!lanes.has(key))lanes.set(key,[]);
+   lanes.get(key).push(cell);
+  }
+  for(const card of grid.querySelectorAll('.lesson[data-start][data-end]')){
+   if(card.matches('.is-resizing,.is-resize-saving'))continue;
+   const cell=card.closest('.generator-slot'),cells=cell&&lanes.get(laneKey(cell));
+   if(!cells||paint(card,card.dataset.start,card.dataset.end,cells))continue;
+   if(!card.classList.contains('generator-linked-card'))continue;
+   const last=cells.find(node=>node.dataset.slot===slots(card).at(-1));
+   if(last)card.style.setProperty('width',Math.max(0,innerRect(last).right-innerRect(cell).left)+'px');
+  }
  }
  function message(options,value,error=false){
   const el=typeof options.status==='string'?document.querySelector(options.status):options.status;
@@ -144,5 +160,5 @@
  }
  function bind(root=document,options={}){requestAnimationFrame(()=>root.querySelectorAll('.lesson[data-source-key],.event[data-source-key]').forEach(card=>addHandles(card,options)));}
  window.matchMedia?.('(max-width: 700px)').addEventListener?.('change',()=>document.querySelectorAll('#gridWrap .lesson-resizable').forEach(card=>{if(!card.classList.contains('is-resizing'))paint(card,card.dataset.start,card.dataset.end);}));
- window.LessonResize={bind,minutes,time,snap,limits};
+ window.LessonResize={bind,minutes,time,snap,limits,layoutGenerator};
 })();

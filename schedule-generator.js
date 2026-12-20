@@ -401,6 +401,17 @@ function filteredRows(){
     (!window.GeneratorExtras||GeneratorExtras.matches(r))
   );
 }
+function generatorCoverage(row,start,end){
+  const mins=window.LessonResize?.minutes;
+  const begin=mins?.(row.start),finish=mins?.(row.end);
+  let first=start,last=end;
+  if(start<0||!Number.isFinite(begin)||!Number.isFinite(finish)||begin>=finish)return {first,last};
+  SLOT_KEYS.forEach((slot,i)=>{
+    const [a,b]=SLOTS[slot].map(mins);
+    if(begin<b&&finish>a){first=Math.min(first,i);last=Math.max(last,i);}
+  });
+  return {first,last};
+}
 function lessonHTML(r){
   const cls=r._roomClass||roomClass(roomKey(r['教室']));
   const start=r._linked?.members[0]?.start||r['開始']||'';
@@ -408,7 +419,7 @@ function lessonHTML(r){
   const range=start&&end?`${start}〜${end}`:'';
   return `<div role="button" tabindex="0" draggable="true" class="lesson ${cls} ${r._linked?'generator-linked-card':''}" ${window.LinkedSchedule?.attributes(r)||''} data-key="${esc(generatorEventKey(r))}" data-class="${esc(r['クラス']||'')}" data-source-key="${esc(r['_sourceKey'])}" data-date="${esc(String(r['日付']||'').replaceAll('/','-'))}" data-slot="${esc(r['時間番号']||'')}" data-start="${esc(start)}" data-end="${esc(end)}">
     <strong>${r._linked?esc(r._linked.slots.join(''))+' ':''}${esc(r['クラス'])}</strong>
-    <div>${esc(r['種別'])}　${esc(r['科目'])}${r._linked&&range?`<span class="generator-linked-time" title="連結した授業の実際の時刻">${esc(range)}</span>`:''}</div>
+    <div>${esc(r['種別'])}　${esc(r['科目'])}${(r._linked||r._extendsCanvas)&&range?`<span class="generator-linked-time" title="授業の実際の時刻">${esc(range)}</span>`:''}</div>
     <div class="lesson-meta" title="担当 ${esc(r['担当講師']||'未設定')}">担当 ${esc(r['担当講師']||'未設定')}</div>
   </div>`;
 }
@@ -518,15 +529,19 @@ function render(options={}){
           <span class="generator-mobile-room-indicator" aria-hidden="true">${roomOpen?'−':'＋'}</span>
         </button>
       </div>`;
-      const linked=window.LinkedSchedule?.lanes(laneRows.map(r=>({date:r['日付'].replaceAll('/','-'),slot:r['時間番号'],cls:r['クラス'],teacher:r['担当講師'],type:r['種別'],subjects:String(r['科目']||'').split(/[,、，]/).filter(Boolean),room:r['教室'],start:r['開始'],end:r['終了'],sourceKey:r._sourceKey,_original:r})));
-      const hasSpan=linked?.units.some(u=>u.end>u.start);
+      const linked=window.LinkedSchedule?.lanes(laneRows.map(r=>({date:r['日付'].replaceAll('/','-'),slot:r['時間番号'],cls:r['クラス'],teacher:r['担当講師'],type:r['種別'],subjects:String(r['科目']||'').split(/[,、，]/).filter(Boolean),room:r['教室'],start:r['開始'],end:r['終了'],sourceKey:r._sourceKey,_original:r})),generatorCoverage);
+      const hasSpan=linked?.units.some(u=>u.last>u.first);
       SLOT_KEYS.forEach((slot,index)=>{
         const items=laneRows.filter(r=>r['時間番号']===slot);
+        const carry=hasSpan?linked.units.filter(u=>u.start!==index&&u.first<=index&&index<=u.last):[];
+        const extended=carry.filter(u=>index<u.start||u.end<index);
+        const carryLabel=extended.map(u=>`<small>時刻延長：${esc(u.row.cls)} ${esc(u.row.start)}〜${esc(u.row.end)}</small>`).join('')
+          +(carry.some(u=>u.start<index&&index<=u.end)?'<small>連結授業の続き</small>':'');
 
         h+=`<div class="cell generator-slot ${roomClass(room)}${roomOpen?'':' generator-mobile-room-closed'}"
           data-date="${date}" data-slot="${slot}" data-room="${room}">
-          <div class="generator-mobile-slot-label"><strong>${slot}</strong> <span>${SLOTS[slot].join('〜')}</span>${hasSpan&&linked.units.some(u=>u.start<index&&u.end>=index)?'<small>連結授業の続き</small>':''}</div>
-          ${hasSpan?Array.from({length:linked.count},(_,lane)=>{const u=linked.units.find(u=>u.start===index&&u.lane===lane);return '<div class="generator-linked-track">'+(u?lessonHTML({...u.row._original,_linked:u.row._linked,_roomClass:roomClass(room)}):'')+'</div>';}).join(''):items.map(r=>lessonHTML(Object.assign({},r,{_roomClass:roomClass(room)}))).join('')}
+          <div class="generator-mobile-slot-label"><strong>${slot}</strong> <span>${SLOTS[slot].join('〜')}</span>${carryLabel}</div>
+          ${hasSpan?Array.from({length:linked.count},(_,lane)=>{const u=linked.units.find(u=>u.start===index&&u.lane===lane);return '<div class="generator-linked-track">'+(u?lessonHTML({...u.row._original,_linked:u.row._linked,_extendsCanvas:u.first<u.start||u.last>u.end,_roomClass:roomClass(room)}):'')+'</div>';}).join(''):items.map(r=>lessonHTML(Object.assign({},r,{_roomClass:roomClass(room)}))).join('')}
           ${items.length===0
             ? `<button class="add-cell" data-date="${date}" data-slot="${slot}" data-room="${room}" title="授業追加">＋</button>`
             : `<button class="add-cell add-shared" data-date="${date}" data-slot="${slot}" data-room="${room}" title="同じ枠に授業を追加">＋ 授業を追加</button>`}
