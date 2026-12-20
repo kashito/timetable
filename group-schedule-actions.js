@@ -87,14 +87,21 @@ async function edit(group){
   const first=plan.rows[0],last=plan.rows.at(-1),initialStart=first['開始'],initialEnd=last['終了'];
   const textField=(label,name,value,required=false,values=plan.options?.[name]||[])=>`<label>${label}<input name="${name}" maxlength="300" ${required?'required':''} value="${esc(value||'')}" list="groupChoices-${name}"><datalist id="groupChoices-${name}">${values.map(v=>'<option value="'+esc(v)+'"></option>').join('')}</datalist></label>`;
   const roomField=textField('教室','room',group.room,false,rooms.filter(Boolean));
-  const classField=textField('クラス','className',first['クラス']||group.className,true);
+  const currentClass=String(first['クラス']||group.className||'').trim();
+  const classes=[...new Set([currentClass,...(plan.options?.className||[])].map(v=>String(v||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ja'));
+  const classField=`<div class="group-class-choice"><label>クラス<select name="className" aria-label="クラス">${classes.map(c=>`<option value="${esc(c)}" ${c===currentClass?'selected':''}>${esc(c)}</option>`).join('')}<option value="">その他（自由入力）</option></select></label><label id="groupClassCustomLabel" hidden>クラス名を入力<input id="groupClassCustom" maxlength="300" autocomplete="off"></label></div>`;
   const typeField=textField('種別','lessonType',first['種別']||'授業',true,[...new Set(['授業','演習','補習','テスト',...(plan.options?.lessonType||[])])]);
   const subjectField=textField('科目','subject',first['科目']||'');
   body.innerHTML=`<form class="group-edit-form" id="groupScheduleForm"><p><b>${esc(group.className)}</b> ／ 連結した全${group.sources.length}コマを一括で変更します。</p><label>日付<input name="date" type="date" required value="${esc(group.date)}"></label><label>時間番号（先頭）<select name="slot">${slots.map(s=>`<option ${s===group.slots[0]?'selected':''}>${s}</option>`).join('')}</select></label>${roomField}${classField}${typeField}${payrollField}<label>担当講師<select name="teacher"><option value="">未設定（管理者）</option>${plan.teachers.map(t=>`<option value="${esc(t)}" ${t===group.teacher?'selected':''}>${esc(t)}</option>`).join('')}</select></label>${subjectField}<label>開始<input name="startTime" type="time" required value="${esc(initialStart)}"></label><label>終了<input name="endTime" type="time" required value="${esc(initialEnd)}"></label><p class="ws-muted">開始・終了は連結全体の両端を変更します。開始・終了を編集せずに時間番号だけ変えると、今の授業時間をそのまま移動します。出欠・カルテ・資料は保持します。</p></form>`;
-  save.textContent='変更を保存';save.disabled=false;msg.textContent='';let requestId=token();const form=body.querySelector('form');form.onchange=()=>{requestId=token();msg.textContent='';};form.onsubmit=e=>{e.preventDefault();save.click();};
+  save.textContent='変更を保存';save.disabled=false;msg.textContent='';let requestId=token();const form=body.querySelector('form'),classSelect=form.elements.className,customClass=form.querySelector('#groupClassCustom'),customLabel=form.querySelector('#groupClassCustomLabel');
+  const syncClassEntry=()=>{const custom=classSelect.value==='';customLabel.hidden=!custom;customClass.required=custom;};
+  syncClassEntry();classSelect.addEventListener('change',()=>{syncClassEntry();if(!customLabel.hidden)customClass.focus();});
+  form.onchange=()=>{requestId=token();msg.textContent='';};form.onsubmit=e=>{e.preventDefault();save.click();};
   save.onclick=async()=>{if(busy||!form.reportValidity())return;const fields=Object.fromEntries(new FormData(form)),payload={sourceKey,...fields,version:plan.version,requestId};
+   if(fields.className==='')payload.className=customClass.value.trim();
+   if(!payload.className){msg.textContent='クラス名を入力してください。';customClass.focus();return;}
    if(payload.payrollCategory==='__KEEP__')delete payload.payrollCategory;
-   for(const [field,original] of Object.entries({className:first['クラス']||group.className,lessonType:first['種別']||'授業',subject:first['科目']||'',startTime:initialStart,endTime:initialEnd}))if(payload[field]===original)delete payload[field];
+   for(const [field,original] of Object.entries({className:currentClass,lessonType:first['種別']||'授業',subject:first['科目']||'',startTime:initialStart,endTime:initialEnd}))if(payload[field]===original)delete payload[field];
    busy=true;d.querySelectorAll('button,input,select').forEach(b=>b.disabled=true);msg.textContent='保存中…';
    try{await Workspace.api('lesson_group_move_api.php',payload);busy=false;close(true);}
    catch(e){msg.textContent=e.message;msg.classList.add('error');}finally{busy=false;d.querySelectorAll('button,input,select').forEach(b=>b.disabled=false);}

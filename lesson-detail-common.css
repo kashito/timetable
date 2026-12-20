@@ -61,21 +61,19 @@
 /* Entry links precede the first form field on single, linked and generator views. */
 .lesson-detail-shortcuts{display:flex;flex:none;flex-wrap:wrap;gap:8px;padding:10px 12px;margin:0 0 12px;border:1px solid #cfdee8;border-radius:10px;background:#f5f9fc;box-sizing:border-box}
 .lesson-detail-shortcuts[hidden]{display:none!important}
-.lesson-detail-shortcuts>:is(a.ws-button,button.lesson-current-karte){display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;margin:0;border:1px solid #9bbacf;border-radius:8px;font:700 14px/1.35 system-ui,sans-serif;color:#174765;background:#fff;text-align:center;text-decoration:none}
+.lesson-detail-shortcuts>:is(a.ws-button,button.lesson-current-karte,button.lesson-detail-edit:not([hidden])){box-sizing:border-box;align-self:stretch;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;margin:0;border:1px solid #9bbacf;border-radius:8px;font:700 14px/1.35 system-ui,sans-serif;color:#174765;background:#fff;text-align:center;text-decoration:none}
 .lesson-detail-shortcuts>button.lesson-current-karte{cursor:pointer;background:#e7f3fc}
-.lesson-detail-shortcuts>:is(a.ws-button,button.lesson-current-karte):focus-visible{outline:3px solid #246795;outline-offset:2px}
+.lesson-detail-shortcuts>:is(a.ws-button,button.lesson-current-karte,button.lesson-detail-edit:not([hidden])):focus-visible{outline:3px solid #246795;outline-offset:2px}
 .lesson-detail-single .teacher-ops-head+.lesson-detail-shortcuts{margin:0 12px 6px}
 .lesson-detail-generator .modal-head+.lesson-detail-shortcuts{margin-top:4px}
 .lesson-detail-placement>summary{font-weight:700;cursor:pointer;margin-bottom:8px}
 .lesson-detail-generator .lesson-detail-placement>.form-grid{padding:0;margin:0;border:0}
 .lesson-detail-message-input>label{display:block;font-weight:700}
 .lesson-detail-mobile .group-main-column>:is(.lesson-detail-card,.ws-panel){min-width:0}
-@media(max-width:600px){.lesson-detail-shortcuts{padding:6px;gap:6px}.lesson-detail-shortcuts>:is(a.ws-button,button.lesson-current-karte){flex:1 1 135px;padding:6px 8px;min-width:0}}
+@media(max-width:600px){.lesson-detail-shortcuts{padding:6px;gap:6px}.lesson-detail-shortcuts>:is(a.ws-button,button.lesson-current-karte,button.lesson-detail-edit:not([hidden])){flex:1 1 135px;padding:6px 8px;min-width:0}}
 
 /* Keep the schedule edit action in the same top shortcut row as solo details. */
-.lesson-detail-shortcuts>button.lesson-detail-edit:not([hidden]){display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;margin:0;border:1px solid #9bbacf;border-radius:8px;font:700 14px/1.35 system-ui,sans-serif;color:#174765;background:#fff;text-align:center}
 .lesson-detail-shortcuts>button.lesson-detail-edit[hidden]{display:none!important}
-@media(max-width:600px){.lesson-detail-shortcuts>button.lesson-detail-edit:not([hidden]){flex:1 1 135px;min-width:0;padding:6px 8px}}
 
 .lesson-detail-add-periods{margin:0 0 12px}.lesson-detail-add-periods[hidden]{display:none!important}
 .lesson-detail-add-periods>summary.ws-button{display:inline-flex!important;align-items:center;min-height:44px;cursor:pointer}

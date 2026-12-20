@@ -53,6 +53,13 @@ $moved=[];$nextKeys=[];$previousEnd=null;foreach($members as $index=>$r){
 $version=hash('sha256',json_encode([$g,$members],JSON_UNESCAPED_UNICODE));
 if($method==='GET'){
  $options=[];foreach($metadataFields as $field=>$label)$options[$field]=array_values(array_unique(array_filter(array_column($all,$label),fn($value)=>is_string($value)&&trim($value)!=='')));
+ // Match the single-lesson picker: include classes from the learner master even before their first scheduled lesson.
+ $base=readJsonStrict($dir.'/schedule_data.json');
+ $studentRows=readJsonStrict($dir.'/student_master.json',$base['students']??[]);
+ $visibility=readJsonStrict($dir.'/lesson_visibility.json');
+ $hidden=$visibility['hidden']??$visibility;
+ $classes=array_map('trim',array_filter(array_merge($options['className'],array_column($studentRows,'クラス')),'is_string'));
+ $options['className']=array_values(array_unique(array_filter($classes,fn($name)=>$name!==''&&!in_array($name,$hidden,true))));
  echo json_encode(['ok'=>true,'version'=>$version,'group'=>groupSummary($g,$members),'rows'=>$moved,'teachers'=>array_keys($teachers),'options'=>$options],JSON_UNESCAPED_UNICODE);exit;
 }
 if(!is_string($in['version']??null)||!hash_equals($version,$in['version']))staffFail('連結した予定が変更されました。画面を開き直して確認してください。',409);

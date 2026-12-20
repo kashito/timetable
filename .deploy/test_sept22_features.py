@@ -118,7 +118,7 @@ class September22FeatureTests(unittest.TestCase):
         self.assertIn("'groupSharedMemo'", script)
         self.assertIn('id="groupLastSaved"', page)
         self.assertRegex(page, r'lesson-group[.]js[?]v=[^" ]+')
-        self.assertIn('lesson-detail-layout.css?v=20260924-autosave', page)
+        self.assertRegex(page, r'lesson-detail-layout\.css\?v=[^"]+')
         self.assertIn('.group-last-saved{', css)
 
     def test_student_message_is_shown_directly_below_lesson_date_and_time(self):

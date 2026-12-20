@@ -20,6 +20,33 @@ class GroupPayrollCategoryTests(base.PayrollAdjustmentsTests):
     def effective(self):
         code,data=self.request('data_api.php');self.assertEqual(code,200,data)
         return {r['_sourceKey']:r for r in data['schedule']}
+    def test_class_change_lists_unscheduled_classes_and_preserves_linked_records(self):
+        self.write('student_master.json',[{'生徒名':'Synthetic new pupil','クラス':'新設の検証クラス'},{'生徒名':'Synthetic hidden pupil','クラス':'非表示の検証クラス'}])
+        self.write('lesson_visibility.json',{'hidden':['非表示の検証クラス']})
+        payload=self.plan()
+        query={k:v for k,v in payload.items() if k not in ('version','requestId')}
+        code,plan=self.request('lesson_group_move_api.php?'+urllib.parse.urlencode(query))
+        self.assertEqual(code,200,plan)
+        self.assertIn('新設の検証クラス',plan['options']['className'])
+        self.assertNotIn('非表示の検証クラス',plan['options']['className'])
+        original=self.effective();oldKey=fixture.key(self.rows[0])
+        files=[{'id':'syntheticFile','key':oldKey,'name':'Synthetic file.pdf'}]
+        self.write('student_attachments.json',files)
+        code,saved=self.post('lesson_group_move_api.php',dict(payload,className='新設の検証クラス'))
+        self.assertEqual(code,200,saved)
+        self.assertEqual(saved['group']['className'],'新設の検証クラス')
+        self.assertEqual(saved['group']['sources'],['ADD:payroll-0','ADD:payroll-1'])
+        actual=self.effective()
+        self.assertEqual(actual.keys(),original.keys())
+        for source,row in original.items():
+            if source in saved['group']['sources']:self.assertEqual(actual[source],dict(row,クラス='新設の検証クラス'))
+            else:self.assertEqual(actual[source],row)
+        self.assertEqual(self.read('lesson_records.json')['GROUP:'+self.gid]['memo'],'Synthetic notes')
+        self.assertEqual(self.read('lesson_records.json')['GROUP:'+self.gid]['homework'],'Synthetic homework')
+        newKey=fixture.key(actual['ADD:payroll-0'])
+        self.assertEqual(self.read('class_state.json')[newKey]['attendance'],{'Synthetic student':'欠席'})
+        self.assertEqual(self.read('student_attachments.json')[0]['key'],newKey)
+        self.assertEqual(self.read('lesson_key_aliases.json')[oldKey],newKey)
     def test_explicit_save_reload_scope_payroll_and_record_preservation(self):
         model=self.model();code,saved=self.save(model,{self.group(model,'中学生')['id']:3});self.assertEqual(code,200,saved)
         original=self.effective();before=self.snapshot();payload=dict(self.plan(),payrollCategory='中学生');code,data=self.post('lesson_group_move_api.php',payload);self.assertEqual(code,200,data)
