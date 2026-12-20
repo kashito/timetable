@@ -44,6 +44,28 @@ class ClassDayCopyTests(unittest.TestCase):
         self.assertTrue(any(r['クラス']==p['name'] and r['生徒名']=='' for r in self.read('student_master.json')))
         _,j=self.request('class_manage_api.php');self.assertTrue(any(c['name']==p['name'] and c['lessons']==0 for c in j['classes']))
 
+    def test_class_lesson_day_counts_use_registered_members_and_keep_all_history_protection(self):
+        rows=[dict(fixture.row(idx),日付=date,_追加ID='period-'+str(idx)) for idx,date in enumerate(['2026/12/1','2026-12-01','2026-12-31','2027-01-01','2026-12-06'])]
+        rows[0]['終了']='16:40' # Time extension does not add registered periods.
+        sources=['ADD:period-0','ADD:period-1']
+        group_id='a'*24
+        self.write('lesson_groups.json',{group_id:{'id':group_id,'key':'GROUP:'+group_id,'active':True,'sources':sources,'snapshot':rows[:2]}})
+        self.write('added_lessons.json',rows)
+        self.write('edited_lessons.json',{'ADD:period-4':dict(rows[4],_deleted=True)})
+        before=self.snapshot()
+        code,data=self.request('class_manage_api.php')
+        self.assertEqual(code,200,data)
+        entries={c['name']:c for c in data['classes']}
+        self.assertEqual(entries['検証クラス']['lessonDays'],{'2026-12-01':2,'2026-12-31':1,'2027-01-01':1})
+        self.assertEqual(entries['検証クラス']['lessons'],4)
+        self.assertEqual(entries['既存クラス']['lessonDays'],{})
+        self.assertIn('履歴',entries['検証クラス']['deleteReason'])
+        code,_=self.post('class_manage_api.php',{'action':'delete','sourceClass':'検証クラス','confirmed':True,'version':data['version']})
+        self.assertEqual(code,409)
+        self.assertEqual(self.request('class_manage_api.php',client=self.teacher)[0],403)
+        self.assertEqual(self.request('class_manage_api.php',client=self.client())[0],401)
+        self.assertEqual(before,self.snapshot())
+
     def test_hide_existing_and_restore_without_touching_lessons(self):
         p=self.class_payload(action='visibility')
         p.update(sourceClass='検証クラス',hidden=True)

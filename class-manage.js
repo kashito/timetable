@@ -1,8 +1,38 @@
 (()=>{
 const $=id=>document.getElementById(id),esc=Workspace.esc;let classes=[],version='';
 function message(text,error=false){$('classManageMessage').textContent=text;$('classManageMessage').classList.toggle('error',error);}
+let countRange=null;
+const periodFrom=$('classPeriodFrom'),periodTo=$('classPeriodTo'),periodStatus=$('classPeriodStatus');
+function currentMonth(){
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const [year,month]=today.split('-').map(Number),prefix=today.slice(0,7);
+ const last=new Date(Date.UTC(year,month,0)).getUTCDate();
+ return [prefix+'-01',prefix+'-'+String(last).padStart(2,'0')];
+}
+function plannedCount(c){
+ if(!countRange)return c.lessons;
+ if(!c.lessonDays||typeof c.lessonDays!=='object')return '—';
+ return Object.entries(c.lessonDays).reduce((sum,[date,count])=>date>=countRange[0]&&date<=countRange[1]?sum+count:sum,0);
+}
+function selectPeriod(){
+ const from=periodFrom.value,to=periodTo.value;
+ const orderError=from&&to&&from>to,formatError=[periodFrom,periodTo].some(i=>i.validity.badInput);
+ const missing=(!from)!==(!to);
+ const error=formatError?'有効な日付を入力してください。':missing?'開始日と終了日の両方を入力してください。':orderError?'終了日は開始日以降を指定してください。':'';
+ periodFrom.setAttribute('aria-invalid',String(Boolean(formatError||orderError||(missing&&!from))));
+ periodTo.setAttribute('aria-invalid',String(Boolean(formatError||orderError||(missing&&!to))));
+ periodStatus.classList.toggle('error',Boolean(error));
+ if(error){
+  periodStatus.textContent=error+' 表示中のコマ数は変更していません。';
+  return;
+ }
+ countRange=from&&to?[from,to]:null;
+ periodStatus.textContent=countRange?from.replaceAll('-','/')+' ～ '+to.replaceAll('-','/')+' の登録コマを集計（開始日・終了日を含む）':'全期間の登録コマを集計';
+ render();
+}
+function setPeriod(from='',to=''){periodFrom.value=from;periodTo.value=to;selectPeriod();}
 function render(){const q=$('classManageSearch').value.trim(),show=$('classManageHidden').checked;
- $('classManageList').innerHTML=classes.filter(c=>(show||!c.hidden)&&c.name.includes(q)).map(c=>`<article class="directory-row ${c.hidden?'is-hidden':''}"><div class="directory-info"><p class="directory-name">${esc(c.name)}${c.hidden?'<span class="directory-badge">選択肢で非表示</span>':''}</p><span class="ws-muted">参加生徒 ${new Set(Workspace.roster(c.name,Workspace.today()).map(r=>r['生徒名'])).size}人 / 授業予定 ${c.lessons}コマ</span></div><div class="directory-actions"><a class="ws-button" href="${Workspace.classLink(c.name)}">予定一覧</a><button class="ws-button" data-manage-class="${esc(c.name)}">参加生徒</button><button class="ws-button" data-class-action="rename" data-class-name="${esc(c.name)}">名前を変更</button><button class="ws-button" data-class-action="clone" data-class-name="${esc(c.name)}">複製して編集</button><button class="ws-button" data-class-action="visibility" data-class-name="${esc(c.name)}" aria-label="${esc(c.name)}を${c.hidden?'再表示':'非表示'}">${c.hidden?'再表示':'非表示'}</button><button class="ws-button" data-class-action="delete" data-class-name="${esc(c.name)}" aria-label="${esc(c.name)}を削除">削除</button></div></article>`).join('')||'<p class="directory-empty">該当するクラスはいません。</p>';
+ $('classManageList').innerHTML=classes.filter(c=>(show||!c.hidden)&&c.name.includes(q)).map(c=>`<article class="directory-row ${c.hidden?'is-hidden':''}"><div class="directory-info"><p class="directory-name">${esc(c.name)}${c.hidden?'<span class="directory-badge">選択肢で非表示</span>':''}</p><span class="ws-muted">参加生徒 ${new Set(Workspace.roster(c.name,Workspace.today()).map(r=>r['生徒名'])).size}人 / 授業予定 <span class="class-planned-count">${plannedCount(c)}</span>コマ</span></div><div class="directory-actions"><a class="ws-button" href="${Workspace.classLink(c.name)}">予定一覧</a><button class="ws-button" data-manage-class="${esc(c.name)}">参加生徒</button><button class="ws-button" data-class-action="rename" data-class-name="${esc(c.name)}">名前を変更</button><button class="ws-button" data-class-action="clone" data-class-name="${esc(c.name)}">複製して編集</button><button class="ws-button" data-class-action="visibility" data-class-name="${esc(c.name)}" aria-label="${esc(c.name)}を${c.hidden?'再表示':'非表示'}">${c.hidden?'再表示':'非表示'}</button><button class="ws-button" data-class-action="delete" data-class-name="${esc(c.name)}" aria-label="${esc(c.name)}を削除">削除</button></div></article>`).join('')||'<p class="directory-empty">該当するクラスはいません。</p>';
 }
 async function classApi(payload){
  const response=await fetch('class_manage_api.php',payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{cache:'no-store'});
@@ -54,6 +84,11 @@ function manage(action,c){
  };
  d.showModal();$('classActionCancel').focus();
 }
+periodFrom.addEventListener('change',selectPeriod);
+periodTo.addEventListener('change',selectPeriod);
+$('classPeriodMonth').onclick=()=>setPeriod(...currentMonth());
+$('classPeriodAll').onclick=()=>setPeriod();
+setPeriod(...currentMonth());
 $('classManageCreate').onclick=()=>edit('create','');
 $('classManageSearch').oninput=render;$('classManageHidden').onchange=render;$('classManageReload').onclick=()=>reload().then(()=>message('')).catch(e=>message(e.message,true));
 $('classManageList').onclick=e=>{const b=e.target.closest('[data-class-action]');if(!b)return;const {classAction:action,className:name}=b.dataset;const c=classes.find(row=>row.name===name);if(!c)return;if(action==='visibility'||action==='delete')manage(action,c);else edit(action,name);};

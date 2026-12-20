@@ -17,8 +17,17 @@ $visibility['hidden']=array_values(array_unique(array_filter(
 $schedule=policyRows();
 $directory=readJsonStrict($dir.'/directory_state.json');
 $classes=[];
-$lessonCounts=[];$memberClasses=[];$historicalClasses=[];$placeholders=[];
-foreach($schedule as $r){$c=trim((string)($r['クラス']??''));if($c!==''){$classes[$c]=true;$lessonCounts[$c]=($lessonCounts[$c]??0)+1;}}
+$lessonCounts=[];$lessonDays=[];$memberClasses=[];$historicalClasses=[];$placeholders=[];
+foreach($schedule as $r){
+ $c=trim((string)($r['クラス']??''));if($c==='')continue;
+ $classes[$c]=true;$lessonCounts[$c]=($lessonCounts[$c]??0)+1;
+ // Use each effective row as registered, not the displayed group or payroll length.
+ if($_SERVER['REQUEST_METHOD']!=='GET')continue;
+ $date=trim((string)($r['日付']??''));
+ if(!preg_match('~^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$~D',$date,$parts)||!checkdate((int)$parts[2],(int)$parts[3],(int)$parts[1]))continue;
+ $day=sprintf('%04d-%02d-%02d',(int)$parts[1],(int)$parts[2],(int)$parts[3]);
+ $lessonDays[$c][$day]=($lessonDays[$c][$day]??0)+1;
+}
 foreach($students as $r){
  $c=trim((string)($r['クラス']??''));if($c==='')continue;$classes[$c]=true;
  if(trim((string)($r['生徒名']??''))!=='')$memberClasses[$c]=true;else $placeholders[$c]=true;
@@ -63,7 +72,7 @@ $deleteReason=function($name)use($lessonCounts,$memberClasses,$historicalClasses
 };
 $version=hash('sha256',json_encode([$base,$students,$edits,$adds,$visibility,$directory,$historicalClasses],JSON_UNESCAPED_UNICODE));
 if($_SERVER['REQUEST_METHOD']==='GET'){
- $list=[];foreach(array_keys($classes) as $c){$c=(string)$c;$reason=$deleteReason($c);$list[]=['name'=>$c,'lessons'=>$lessonCounts[$c]??0,'hidden'=>in_array($c,$visibility['hidden'],true),'deleteReason'=>$reason];}
+ $list=[];foreach(array_keys($classes) as $c){$c=(string)$c;$reason=$deleteReason($c);$list[]=['name'=>$c,'lessons'=>$lessonCounts[$c]??0,'lessonDays'=>(object)($lessonDays[$c]??[]),'hidden'=>in_array($c,$visibility['hidden'],true),'deleteReason'=>$reason];}
  echo json_encode(['ok'=>true,'classes'=>$list,'version'=>$version],JSON_UNESCAPED_UNICODE);exit;
 }
 if($_SERVER['REQUEST_METHOD']!=='POST')staffFail('Method not allowed',405);
