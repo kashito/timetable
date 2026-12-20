@@ -23,16 +23,18 @@ function label(date){
 function draw(){
  const mode=$('availabilityMode').value,grid=$('availabilityGrid'),left=grid.scrollLeft;
  const focus=grid.contains(document.activeElement)?document.activeElement.dataset:null;
- $('availabilityHelp').textContent=(mode==='ok'?'チェックしたコマだけ勤務OKです。':'チェックしたコマがNGです。')+' 未定の日は、コマか日ごとのOK・NGを選んでください。変更した日だけ自動保存します。';
+ $('availabilityHelp').textContent=(mode==='ok'?'チェックしたコマだけ勤務OKです。':'チェックしたコマがNGです。')+' 未定の日は、コマか日ごとのOK・NGを選んでください。変更した日だけ自動保存します。'+(canChoose?' 日付を押すとコマ生成を別タブで開けます。':'');
  grid.innerHTML=`<table class="ws-table ng-matrix ${mode==='ok'?'ok-mode':''}"><thead><tr><th scope="col" class="shift-date-col">日ごとの操作 / 日付</th>${slots.map((s,i)=>`<th scope="col">${s}<small class="ng-slot-time">${times[i]}</small><small class="ng-slot-arrival">（${arrivalTimes[i]}入）</small></th>`).join('')}</tr></thead><tbody>`+days.map(date=>{
   const known=saved.has(date)||touched.has(date);
-  return `<tr data-shift-date="${date}" class="${date===Workspace.today()?'today':''} ${known?'':'shift-undecided'}"><th scope="row" class="shift-date-col"><div class="shift-date-cell"><div class="shift-day-actions"><button type="button" class="ws-button" data-day="${date}" data-day-mode="ok" aria-label="${date} 全コマOK">全コマOK</button><button type="button" class="ws-button" data-day="${date}" data-day-mode="ng" aria-label="${date} 終日NG">終日NG</button></div><div class="shift-date-info">${date.slice(5)}（${['日','月','火','水','木','金','土'][new Date(date+'T00:00:00').getDay()]}）<small class="shift-date-status">${label(date)}</small>${saved.has(date)?ShiftUpdatedAt.markup(saved.get(date).updatedAt):''}</div></div></th>${slots.map(s=>`<td><label><input type="checkbox" aria-label="${date} ${s} ${times[slots.indexOf(s)]} ${arrivalTimes[slots.indexOf(s)]}入 ${mode.toUpperCase()}" data-date="${date}" data-slot="${s}" ${known&&(mode==='ng'?matrix[date].has(s):!matrix[date].has(s))?'checked':''}></label></td>`).join('')}</tr>`;
+  const dayLabel=`${date.slice(5)}（${['日','月','火','水','木','金','土'][new Date(date+'T00:00:00').getDay()]}）`;
+  const dayLink=canChoose?`<a class="shift-generator-link" data-open-date="${date}" href="schedule_generator.php?date=${date}" target="_blank" rel="noopener" aria-label="${date}のコマ生成を別タブで開く">${dayLabel} ↗</a>`:dayLabel;
+  return `<tr data-shift-date="${date}" class="${date===Workspace.today()?'today':''} ${known?'':'shift-undecided'}"><th scope="row" class="shift-date-col"><div class="shift-date-cell"><div class="shift-day-actions"><button type="button" class="ws-button" data-day="${date}" data-day-mode="ok" aria-label="${date} 全コマOK">全コマOK</button><button type="button" class="ws-button" data-day="${date}" data-day-mode="ng" aria-label="${date} 終日NG">終日NG</button></div><div class="shift-date-info">${dayLink}<small class="shift-date-status">${label(date)}</small>${saved.has(date)?ShiftUpdatedAt.markup(saved.get(date).updatedAt):''}</div></div></th>${slots.map(s=>`<td><label><input type="checkbox" aria-label="${date} ${s} ${times[slots.indexOf(s)]} ${arrivalTimes[slots.indexOf(s)]}入 ${mode.toUpperCase()}" data-date="${date}" data-slot="${s}" ${known&&(mode==='ng'?matrix[date].has(s):!matrix[date].has(s))?'checked':''}></label></td>`).join('')}</tr>`;
  }).join('')+'</tbody></table>';
  grid.scrollLeft=left;
  setBusy(busy);
  if(!busy&&focus){
-  const controls=grid.querySelectorAll('input[data-date],button[data-day]');
-  [...controls].find(el=>focus.date?el.dataset.date===focus.date&&el.dataset.slot===focus.slot:focus.day&&el.dataset.day===focus.day&&el.dataset.dayMode===focus.dayMode)?.focus({preventScroll:true});
+  const controls=grid.querySelectorAll('input[data-date],button[data-day],a[data-open-date]');
+  [...controls].find(el=>focus.openDate?el.dataset.openDate===focus.openDate:focus.date?el.dataset.date===focus.date&&el.dataset.slot===focus.slot:focus.day&&el.dataset.day===focus.day&&el.dataset.dayMode===focus.dayMode)?.focus({preventScroll:true});
  }
 }
 function renderEntries(entries){

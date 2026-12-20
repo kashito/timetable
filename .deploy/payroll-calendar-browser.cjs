@@ -37,6 +37,20 @@ const base=process.env.PAYROLL_CALENDAR_URL;
     await assertDay('2026-10-06','',1,'未設定 1コマ');
     await page.locator('[data-category-summary=小学生]').getByText('小学生：予定 3コマ → 確定 7コマ',{exact:true}).waitFor();
     await assertDay('2026-10-05','¥3,000',3); // Manual monthly adjustments are not allocated to this date.
+    const openDay=day('2026-10-05').getByRole('link',{name:'2026-10-05のコマ生成を別タブで開く'});
+    const generatorUrl=base+'/schedule_generator.php?date=2026-10-05';
+    // The actual generator and its seeded date are exercised from the shift screens.
+    await context.route(generatorUrl,r=>r.fulfill({body:'test generator destination'}));
+    const popupPromise=page.waitForEvent('popup');
+    if(width<700)await openDay.tap();else await openDay.press('Enter');
+    const popup=await popupPromise;
+    await popup.waitForURL(generatorUrl);
+    assert.equal(await popup.evaluate(()=>window.opener),null);
+    await popup.close();
+    await assertDay('2026-10-05','¥3,000',3);
+    assert.equal(await teacher.inputValue(),'Synthetic teacher A');
+    assert.equal(await day('2026-10-07').getByRole('link').count(),1); // No lessons.
+
     await teacher.selectOption('Synthetic teacher B');
     await assertDay('2026-10-05','¥900',1);
     await assertDay('2026-10-06','¥900',1);

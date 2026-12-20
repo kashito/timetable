@@ -7,9 +7,16 @@
 .payroll-calendar-weekdays,.payroll-calendar-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .payroll-calendar-weekdays{font-size:13px;font-weight:700;text-align:center;margin-bottom:4px;color:#425776}
 .payroll-calendar-days{list-style:none;margin:0;padding:0}
-.payroll-calendar-day,.payroll-calendar-empty{min-width:0;min-height:88px;padding:7px;border:1px solid #e0e7ef;border-radius:6px}
+.payroll-calendar-day,.payroll-calendar-empty{min-width:0;min-height:88px;border:1px solid #e0e7ef;border-radius:6px}
 .payroll-calendar-day.is-weekend{background:#f7f9fc}
 .payroll-calendar-day.is-outside,.payroll-calendar-empty{background:#f0f3f7;color:#718096}
+.payroll-calendar-day.is-outside{padding:7px}
+.payroll-calendar-link{position:relative;display:block;height:100%;min-height:86px;padding:7px;border-radius:5px;color:inherit;text-decoration:none}
+.payroll-calendar-link:hover{background:#eaf3fb}
+.payroll-calendar-link:focus-visible{outline:2px solid #1d5d9a;outline-offset:1px}
+.payroll-calendar-link time,.payroll-day-open{color:#1d5d9a}
+.payroll-calendar-link time{text-decoration:underline;text-underline-offset:2px}
+.payroll-day-open{float:right;font-size:14px}
 .payroll-calendar-day time{font-size:13px;font-weight:800}
 .payroll-day-weekday{display:none}
 .payroll-calendar-pay{display:grid;gap:2px;margin-top:4px;overflow-wrap:anywhere}
@@ -21,7 +28,10 @@
  .payroll-calendar-weekdays,.payroll-calendar-empty,.payroll-calendar-day.is-outside{display:none}
  .payroll-calendar-days{grid-template-columns:minmax(0,1fr)}
  .payroll-day-weekday{display:inline}
- .payroll-calendar-day{display:grid;grid-template-columns:minmax(68px,auto) minmax(0,1fr);align-items:center;gap:6px;min-height:44px;padding:6px 9px}
+ .payroll-calendar-day{min-height:44px}
+ .payroll-calendar-link{display:grid;grid-template-columns:minmax(68px,auto) 1fr auto;align-items:center;gap:6px;min-height:44px;padding:6px 9px}
+ .payroll-day-open{float:none;grid-column:3;grid-row:1}
+ .payroll-calendar-pay{grid-column:2;grid-row:1}
  .payroll-calendar-pay{margin:0;text-align:right}
  .payroll-calendar-nav button{min-height:44px}
 }
