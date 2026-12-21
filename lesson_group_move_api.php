@@ -83,12 +83,16 @@ if($restoring){
  $replacement=[];$replacementKeys=[];
 }else [$replacement,$replacementKeys]=placementBlockers($moved,$all,$g['sources'],$in,'group-move',true,$delta!==0||$date!==placementLocation($anchor)[0]||$room!==placementLocation($anchor)[1]||!empty($boundaryTimes));
 $foreign=array_filter($all,fn($r)=>!isset($ownSources[$r['_sourceKey']])&&!isset($replacement[$r['_sourceKey']])&&empty($r['日区分']));
-$archiveKeys=[];$historical=[];
+$archiveKeys=[];$historical=[];$log=null;$archived=false;
 foreach($nextKeys as $next){
  $canonical=$resolve($next);
- foreach($foreign as $other)if(policyKey($other)===$next||$resolve(policyKey($other))===$canonical)staffFail('移動先の記録が別の授業とつながっています。授業の履歴を確認してください。',409);
+ foreach($foreign as $other)if(policyKey($other)===$next||(($canonical===$next||isset($mapping[$canonical]))&&$resolve(policyKey($other))===$canonical))staffFail('移動先の記録が別の授業とつながっています。授業の履歴を確認してください。',409);
  if(isset($mapping[$canonical]))continue;
- if($canonical!==$next)staffFail('移動先の記録が別の日時に移動した授業とつながっています。元の授業の履歴を確認してください。',409);
+ if(array_key_exists($next,$aliases)){
+  if($restoring)staffFail('移動先の記録が別の日時に移動した授業とつながっています。元の授業の履歴を確認してください。',409);
+  if($log===null)$log=readJsonStrict($dir.'/lesson_move_archive.json');
+  detachFormerMoveKey($next,$aliases,$files,$log,$actor['name']);$archived=true;
+ }
  $archiveKeys[]=$next;
  if(isset($replacementKeys[$next]))continue;
  $state=$maps['class_state.json'][$next]??[];
@@ -98,7 +102,6 @@ foreach($nextKeys as $next){
  if($meaningful)$historical[]=$moved[array_search($next,$nextKeys,true)]['時間番号'];
 }
 if($historical&&empty($in['archiveDestination']))policyConflict('recordConflict','移動先の '.implode('・',$historical).' に以前の記録が残っています。記録を別に保管して移動しますか？');
-$log=null;$archived=false;
 foreach($archiveKeys as $key){if($log===null)$log=readJsonStrict($dir.'/lesson_move_archive.json');if(placementArchiveKey($key,$maps,$files,$aliases,$log,$actor['name']))$archived=true;}
 if(!$restoring&&empty($in['overrideFixed']))foreach($keys as $key)if(!empty($maps['lesson_fixed.json'][$key]['fixed']))policyConflict('fixedConflict','連結した授業に「確定」済みのコマがあります。全'.count($members).'コマを連結したまま移動しますか？');
 if(empty($in['overrideNg']))foreach(readJsonStrict($dir.'/teacher_ng.json') as $ng)foreach($moved as $r)if(($ng['teacher']??'')===$r['担当講師']&&str_replace('/','-',$ng['date']??'')===$date&&(!empty($ng['allDay'])||in_array($r['時間番号'],$ng['slots']??[],true)))policyConflict('ngConflict',$r['担当講師'].'先生は '.$date.' '.$r['時間番号'].' がNG登録されています。連結全体を移動しますか？');

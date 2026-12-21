@@ -48,6 +48,64 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(self.read('class_state.json')[archive]['attendance'],{'検証':'欠席'})
         self.assertEqual(self.read('student_attachments.json')[0]['key'],archive)
 
+    def test_single_move_reuses_vacated_slot_preserving_both_records(self):
+        origin={**f.row(4),'_追加ID':'origin'}
+        target={**f.row(5),'_追加ID':'origin'}
+        former={**target,'_追加ID':'former','日付':'2026-10-03'}
+        former_key=f.key(former); key=f.key(target); old=f.key(origin)
+        self.write('added_lessons.json',[origin,former])
+        self.write('lesson_key_aliases.json',{key:former_key,'prior':key})
+        self.write('lesson_records.json',{old:{'memo':'今回'},former_key:{'memo':'前回','homework':'残す'}})
+        self.write('class_state.json',{former_key:{'attendance':{'別の生徒':'出席'}}})
+        self.write('student_attachments.json',[{'key':'prior','id':'former-file'},{'key':old,'id':'new-file'}])
+        code,result=self.post('lesson_add_api.php',dict(action='update',sourceKey='ADD:origin',row=target))
+        self.assertEqual(code,200,result)
+        records=self.read('lesson_records.json')
+        self.assertEqual(records[former_key],{'memo':'前回','homework':'残す'})
+        self.assertEqual(records[key]['memo'],'今回')
+        self.assertEqual(self.read('class_state.json')[former_key]['attendance'],{'別の生徒':'出席'})
+        self.assertEqual(self.read('lesson_key_aliases.json')['prior'],former_key)
+        self.assertNotIn(key,self.read('lesson_key_aliases.json'))
+        self.assertEqual({f['id']:f['key'] for f in self.read('student_attachments.json')},{'former-file':former_key,'new-file':key})
+
+    def test_single_move_keeps_cyclic_history_guard(self):
+        origin={**f.row(4),'_追加ID':'origin'}
+        target={**f.row(5),'_追加ID':'origin'}
+        key=f.key(target)
+        self.write('added_lessons.json',[origin])
+        self.write('lesson_key_aliases.json',{key:'cycle','cycle':key})
+        before=self.snapshot()
+        code,result=self.post('lesson_add_api.php',dict(action='update',sourceKey='ADD:origin',row=target))
+        self.assertEqual(code,409,result)
+        self.assertEqual(self.snapshot(),before)
+
+    def test_group_move_reuses_one_vacated_member_without_inheriting_records(self):
+        group,rows=self.prepare_group(False)
+        date='2026-10-01'
+        target={**rows[0],'日付':date}
+        former={**target,'日付':'2026-10-03','_追加ID':'former'}
+        former.pop('_sourceKey',None)
+        former_key=f.key(former); key=f.key(target)
+        self.write('added_lessons.json',rows+[former])
+        self.write('lesson_key_aliases.json',{key:former_key})
+        records=self.read('lesson_records.json')
+        records[former_key]={'memo':'前の授業'}
+        records[f.key(rows[0])]={'memo':'今回の授業'}
+        self.write('lesson_records.json',records)
+        self.write('student_attachments.json',[{'key':key,'id':'former-group-file'}])
+        self.write('class_state.json',{former_key:{'attendance':{'別の生徒':'出席'}}})
+        payload=dict(sourceKey=rows[0]['_sourceKey'],date=date,slot='⑤',room='青')
+        code,plan=self.request('lesson_group_move_api.php?'+urllib.parse.urlencode(payload));self.assertEqual(code,200,plan)
+        code,result=self.post('lesson_group_move_api.php',dict(payload,version=plan['version'],requestId=secrets.token_hex(16)))
+        self.assertEqual(code,200,result)
+        saved=self.read('lesson_records.json')
+        self.assertEqual(saved[former_key]['memo'],'前の授業')
+        self.assertEqual(saved[key]['memo'],'今回の授業')
+        self.assertEqual(saved[group['key']]['memo'],'共通カルテ')
+        self.assertEqual(self.read('student_attachments.json')[0]['key'],former_key)
+        self.assertEqual(self.read('class_state.json')[former_key]['attendance'],{'別の生徒':'出席'})
+        self.assertNotIn(key,self.read('lesson_key_aliases.json'))
+
     def test_keep_matching_record_identity_is_never_offered(self):
         origin={**f.row(4),'_追加ID':'origin'}
         destination={**f.row(5),'_追加ID':'old'}

@@ -37,6 +37,32 @@ function safeDataTransaction($changes){
   }
   return true;
 }
+// Release a vacant occurrence's historical pointer without moving the record it points to.
+function detachFormerMoveKey($key,&$aliases,&$files,&$log,$actor){
+ if(!array_key_exists($key,$aliases))return;
+ $resolveChecked=function($start)use($aliases){
+  $seen=[];
+  while(array_key_exists($start,$aliases)){
+   if(isset($seen[$start])||!is_string($aliases[$start])||$aliases[$start]==='')return null;
+   $seen[$start]=true;$start=$aliases[$start];
+  }
+  return $start;
+ };
+ $canonical=$resolveChecked($key);
+ if($canonical===null||$canonical===$key)staffFail('移動先の記録の紐づけを確認できません。元の授業の履歴を確認してください。',409);
+ $passesThrough=function($candidate)use($key,$aliases){
+  $seen=[];
+  while(is_string($candidate)&&array_key_exists($candidate,$aliases)&&!isset($seen[$candidate])){
+   if($candidate===$key)return true;
+   $seen[$candidate]=true;$candidate=$aliases[$candidate];
+  }
+  return false;
+ };
+ foreach($aliases as $alias=>$value)if($alias!==$key&&$passesThrough($alias))$aliases[$alias]=$canonical;
+ foreach($files as &$file)if($passesThrough($file['key']??''))$file['key']=$canonical;
+ unset($file,$aliases[$key]);
+ $log['ARCHIVE:'.bin2hex(random_bytes(12))]=['fromKey'=>$key,'at'=>date('c'),'by'=>$actor,'movedTo'=>$canonical];
+}
 function saveLessonMove($oldRow,$newRow,$edits,$input=[],$replacement=[],$replacementKeys=[]){
   $dir=__DIR__.'/data';$old=canonicalLessonKey(occurrenceKeyForRow($oldRow));$next=occurrenceKeyForRow($newRow);
   $changes=[$dir.'/edited_lessons.json'=>$edits];
@@ -46,20 +72,25 @@ function saveLessonMove($oldRow,$newRow,$edits,$input=[],$replacement=[],$replac
    return safeDataTransaction($changes);
   }
   $aliases=readJsonStrict($dir.'/lesson_key_aliases.json');
-  $resolve=function($key)use($aliases){$seen=[];while(isset($aliases[$key])&&!isset($seen[$key])){$seen[$key]=true;$key=$aliases[$key];}return $key;};
+  $resolve=function($key)use(&$aliases){$seen=[];while(isset($aliases[$key])&&!isset($seen[$key])){$seen[$key]=true;$key=$aliases[$key];}return $key;};
   $returning=$resolve($next)===$old;
-  if(!$returning&&$resolve($next)!==$next)staffFail('移動先の記録が別の日時に移動した授業とつながっています。元の授業の履歴を確認してください。',409);
   foreach(policyRows() as $other)if(empty($other['日区分'])&&!isset($replacement[$other['_sourceKey']??''])&&($other['_sourceKey']??'')!==($newRow['_sourceKey']??'')&&policyKey($other)===$next)staffFail('移動先に同じ日時・クラス・講師の授業があります。一覧の絞り込みを解除して確認してください。',409);
+  $files=readJsonStrict($dir.'/student_attachments.json');
+  $beforeFiles=$files;$log=null;
+  if(!$returning&&array_key_exists($next,$aliases)){
+    $log=readJsonStrict($dir.'/lesson_move_archive.json');
+    detachFormerMoveKey($next,$aliases,$files,$log,staffCurrent()['name']??'');
+  }
   $names=['lesson_records.json','class_state.json','room_overrides.json','lesson_fixed.json'];$archive=[];
   if(!$returning)foreach($names as $name){$values=readJsonStrict($dir.'/'.$name);if(isset($values[$next]))$archive[$name]=$values[$next];}
   $historical=$resolve($next)===$next;
-  $files=readJsonStrict($dir.'/student_attachments.json');
   if(!$returning&&$historical){$attached=array_values(array_filter($files,function($f)use($resolve,$next){return $resolve($f['key']??'')===$next;}));if($attached)$archive['student_attachments.json']=$attached;}
   $record=$archive['lesson_records.json']??[];$state=$archive['class_state.json']??[];
   $meaningful=trim((string)($record['memo']??''))!==''||trim((string)($record['homework']??''))!==''||!empty($record['replies'])||!empty($state['attendance'])||trim((string)($state['publicNote']??''))!==''||!empty($archive['student_attachments.json']);
   if($archive&&$historical&&$meaningful&&empty($input['archiveDestination'])&&!isset($replacementKeys[$next]))policyConflict('recordConflict','移動先の枠は空いていますが、以前のカルテ・出席・連絡が残っています。以前の記録を別に保管して、この授業を移動しますか？');
   $archiveKey='ARCHIVE:'.bin2hex(random_bytes(12));
-  if($archive){$log=readJsonStrict($dir.'/lesson_move_archive.json');$log[$archiveKey]=['fromKey'=>$next,'at'=>date('c'),'by'=>staffCurrent()['name']??'','records'=>$archive];$changes[$dir.'/lesson_move_archive.json']=$log;}
+  if($archive){if($log===null)$log=readJsonStrict($dir.'/lesson_move_archive.json');$log[$archiveKey]=['fromKey'=>$next,'at'=>date('c'),'by'=>staffCurrent()['name']??'','records'=>$archive];}
+  if($log!==null)$changes[$dir.'/lesson_move_archive.json']=$log;
 
   foreach(['lesson_records.json','class_state.json','room_overrides.json','lesson_fixed.json'] as $name){
     $file=$dir.'/'.$name;$data=readJsonStrict($file);
@@ -77,7 +108,7 @@ function saveLessonMove($oldRow,$newRow,$edits,$input=[],$replacement=[],$replac
     }
     unset($data[$old]);$changes[$file]=$data;
   }
-  $changed=false;
+  $changed=$beforeFiles!==$files;
   foreach($files as &$f){$k=$resolve($f['key']??'');if($k===$old){$f['key']=$next;$changed=true;}elseif($k===$next&&$historical&&$archive){$f['key']=$archiveKey;$changed=true;}elseif($k!==($f['key']??'')){$f['key']=$k;$changed=true;}}unset($f);
   if($changed)$changes[$dir.'/student_attachments.json']=$files;
   foreach($aliases as $k=>$v){$resolved=$resolve($k);$aliases[$k]=$resolved===$old?$next:($historical&&$archive&&$resolved===$next?$archiveKey:$resolved);}
