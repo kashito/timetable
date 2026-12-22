@@ -3,18 +3,31 @@ const $=id=>document.getElementById(id),esc=Workspace.esc;let classes=[],version
 function message(text,error=false){$('classManageMessage').textContent=text;$('classManageMessage').classList.toggle('error',error);}
 let countRange=null;
 const periodFrom=$('classPeriodFrom'),periodTo=$('classPeriodTo'),periodStatus=$('classPeriodStatus');
+const periodStorageKey='timetable.classManagement.period';
 function currentMonth(){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const [year,month]=today.split('-').map(Number),prefix=today.slice(0,7);
  const last=new Date(Date.UTC(year,month,0)).getUTCDate();
  return [prefix+'-01',prefix+'-'+String(last).padStart(2,'0')];
 }
+function rememberedPeriod(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(periodStorageKey));
+  if(Array.isArray(saved)&&saved.length===2){
+   const [from,to]=saved;
+   if(from===''&&to==='')return saved;
+   const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+   if(validDate(from)&&validDate(to)&&from<=to)return saved;
+  }
+ }catch{}
+ return currentMonth();
+}
 function plannedCount(c){
  if(!countRange)return c.lessons;
  if(!c.lessonDays||typeof c.lessonDays!=='object')return '—';
  return Object.entries(c.lessonDays).reduce((sum,[date,count])=>date>=countRange[0]&&date<=countRange[1]?sum+count:sum,0);
 }
-function selectPeriod(){
+function selectPeriod(remember=true){
  const from=periodFrom.value,to=periodTo.value;
  const orderError=from&&to&&from>to,formatError=[periodFrom,periodTo].some(i=>i.validity.badInput);
  const missing=(!from)!==(!to);
@@ -27,10 +40,11 @@ function selectPeriod(){
   return;
  }
  countRange=from&&to?[from,to]:null;
+ if(remember){try{localStorage.setItem(periodStorageKey,JSON.stringify([from,to]));}catch{}}
  periodStatus.textContent=countRange?from.replaceAll('-','/')+' ～ '+to.replaceAll('-','/')+' の登録コマを集計（開始日・終了日を含む）':'全期間の登録コマを集計';
  render();
 }
-function setPeriod(from='',to=''){periodFrom.value=from;periodTo.value=to;selectPeriod();}
+function setPeriod(from='',to='',remember=true){periodFrom.value=from;periodTo.value=to;selectPeriod(remember);}
 function render(){const q=$('classManageSearch').value.trim(),show=$('classManageHidden').checked;
  const visible=classes.filter(c=>(show||!c.hidden)&&c.name.includes(q))
   .map(c=>({c,count:plannedCount(c)}))
@@ -87,11 +101,11 @@ function manage(action,c){
  };
  d.showModal();$('classActionCancel').focus();
 }
-periodFrom.addEventListener('change',selectPeriod);
-periodTo.addEventListener('change',selectPeriod);
+periodFrom.addEventListener('change',()=>selectPeriod());
+periodTo.addEventListener('change',()=>selectPeriod());
 $('classPeriodMonth').onclick=()=>setPeriod(...currentMonth());
 $('classPeriodAll').onclick=()=>setPeriod();
-setPeriod(...currentMonth());
+setPeriod(...rememberedPeriod(),false);
 $('classManageCreate').onclick=()=>edit('create','');
 $('classManageSearch').oninput=render;$('classManageHidden').onchange=render;$('classManageReload').onclick=()=>reload().then(()=>message('')).catch(e=>message(e.message,true));
 $('classManageList').onclick=e=>{const b=e.target.closest('[data-class-action]');if(!b)return;const {classAction:action,className:name}=b.dataset;const c=classes.find(row=>row.name===name);if(!c)return;if(action==='visibility'||action==='delete')manage(action,c);else edit(action,name);};
