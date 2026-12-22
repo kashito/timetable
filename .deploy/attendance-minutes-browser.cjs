@@ -25,7 +25,7 @@ try{
   await minutes.fill('17');
   const save=page.locator(generator?'#saveGeneratorAttendance':group?'#groupSave':'#opsSave');
   await save.click();
-  await page.waitForFunction(id=>id!=='teacher'?document.querySelector(id)?.textContent.includes('保存しました'):document.querySelector('#teacherOpsModal')?.classList.contains('hidden'),generator?'#generatorAttendanceMsg':group?'#groupMessage':'teacher');
+  if(group)await page.waitForURL(/schedule_generator\.html/);else await page.waitForFunction(id=>id!=='teacher'?document.querySelector(id)?.textContent.includes('保存しました'):document.querySelector('#teacherOpsModal')?.classList.contains('hidden'),generator?'#generatorAttendanceMsg':group?'#groupMessage':'teacher');
   const payload=f.posts.filter(p=>p.file===(group?'lesson_group_api.php':'state_api.php')).at(-1).body;
   assert.equal(payload.attendance[name],'早退');assert.equal(payload.attendanceMinutes[name],17);
   if(!group&&!generator){await reopen();assert.equal(await select.inputValue(),'早退');assert.equal(await minutes.inputValue(),'17');}

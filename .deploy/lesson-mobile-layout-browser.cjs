@@ -75,7 +75,7 @@ async function run(browser,viewport,entry){
   failNote=false;failRecord=true;await press(page.locator('#'+id.save),mobile);await page.waitForFunction(id=>document.getElementById(id).textContent.includes('カルテ保存失敗'),id.message);
   assert.equal(await input('due').inputValue(),'今回だけの予習 P12');assert.equal(await input('next').inputValue(),'次回までの復習 P20');
   failRecord=false;await press(page.locator('#'+id.save),mobile);
-  if(linked)await page.waitForFunction(()=>document.getElementById('groupMessage').textContent.includes('保存しました'));
+  if(linked)await page.waitForURL(/schedule_generator\.html/);
   else await page.locator('#teacherOpsModal').waitFor({state:'hidden'});
   assert.equal(notePosts.filter(p=>p.action==='post').length,1,'retry does not duplicate teacher message');
   const saved=linked?fixtures.records['GROUP:'+groupId]:fixtures.posts.filter(p=>p.file==='lesson_record_api.php').at(-1).body;
@@ -116,4 +116,4 @@ async function runGenerator(browser,viewport){
   assert.deepEqual(errors,[]);console.log('PASS generator '+viewport.name+': matching panel order, mobile input, separate due/next, save, clean draft, no overflow');
  }finally{await context.close();}
 }
-(async()=>{const browser=await chromium.launch({channel:'msedge',headless:true});try{for(const viewport of viewports)for(const entry of ['vertical','whole','linked']){if(selected&&!(`${entry}-${viewport.name}`.includes(selected)))continue;await run(browser,viewport,entry);}for(const viewport of viewports){if(selected&&!(`generator-${viewport.name}`.includes(selected)))continue;await runGenerator(browser,viewport);}}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{const browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,headless:true,args:['--no-sandbox']}:{channel:'msedge',headless:true});try{for(const viewport of viewports)for(const entry of ['vertical','whole','linked']){if(selected&&!(`${entry}-${viewport.name}`.includes(selected)))continue;await run(browser,viewport,entry);}for(const viewport of viewports){if(selected&&!(`generator-${viewport.name}`.includes(selected)))continue;await runGenerator(browser,viewport);}}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

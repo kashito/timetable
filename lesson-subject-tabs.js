@@ -177,14 +177,21 @@ function mount(scope,anchor,key,mode){
   dialog.showModal();
  }
  function route(event){
-  if(!alive()||!active||replay)return;
+  if(!alive()||replay)return;
   const control=event.target.closest('button,a');if(!control||shell.contains(control)||!scope.contains(control)&&!(mode==='group'&&control.id==='groupSave'))return;
   const isHistory=control.matches('a[href*="lesson_records.html"]');
   const isCurrent=control.matches('.lesson-current-karte');
   const isRecord=control.matches('.recording-save')&&control.closest('.lesson-detail-karte');
   const isPending=control.matches('.recording-tbd')&&control.closest('.lesson-detail-karte');
   const isTeacher=control.matches('#teacherMemoSave,#groupSharedMemoPost,#saveTeacherSharedMemo');
-  const both=control.matches('#opsSave,#groupSave,#saveAdd,#generatorRecordSave');
+  const closes=control.matches('#opsSave,#groupSave,#saveAdd');
+  if(closes&&[...state.drafts].some(([label,draft])=>label!==active&&draft.dirty)){
+   event.preventDefault();event.stopImmediatePropagation();
+   say('ほかのタブに未保存の入力があります。そのタブを保存してから、まとめて保存してください。',true);
+   return;
+  }
+  if(!active)return;
+  const both=closes||control.matches('#generatorRecordSave');
   if(!isHistory&&!isCurrent&&!isRecord&&!isPending&&!isTeacher&&!(both&&fields(active).dirty))return;
   event.preventDefault();event.stopImmediatePropagation();
   if(isHistory){renderHistory();return;}
