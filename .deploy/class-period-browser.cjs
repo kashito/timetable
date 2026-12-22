@@ -12,10 +12,12 @@ const {boundary}=require('./homework-detail-browser.cjs');
     page.on('pageerror',error=>errors.push(error.message));
     await page.clock.setFixedTime(new Date('2026-11-30T15:05:00Z'));
     await boundary(context);
-    const active='検証クラス',past='過去のみクラス',students=['検証生徒','別の生徒'].map(name=>({'クラス':active,'生徒名':name}));
+    const active='検証クラス',past='過去のみクラス',second='別のクラス',unused='未使用クラス',students=['検証生徒','別の生徒'].map(name=>({'クラス':active,'生徒名':name}));
     const rows=[
      {name:active,lessons:11,lessonDays:{'2026-11-30':2,'2026-12-01':2,'2026-12-19':1,'2026-12-31':2,'2027-01-01':4},hidden:false,deleteReason:'授業予定・履歴があるため削除できません。'},
      {name:past,lessons:1,lessonDays:{'2026-11-30':1},hidden:false,deleteReason:'授業予定・履歴があるため削除できません。'},
+     {name:second,lessons:9,lessonDays:{'2026-12-19':4,'2027-01-01':5},hidden:false,deleteReason:'授業予定・履歴があるため削除できません。'},
+     {name:unused,lessons:0,lessonDays:{},hidden:false,deleteReason:''},
     ];
     await context.route('**/class_manage.php',route=>route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(__dirname,'../class_manage.php'),'utf8').replace(/<\?php[\s\S]*?\?>/g,'')}));
     await context.route('**/class_members_api.php*',route=>route.fulfill({json:{ok:true,students,directory:{}}}));
@@ -28,17 +30,26 @@ const {boundary}=require('./homework-detail-browser.cjs');
     const count=async(name,expected)=>assert.equal(await card(name).locator('.class-planned-count').textContent(),String(expected));
     const from=page.getByLabel('開始日',{exact:true}),to=page.getByLabel('終了日',{exact:true});
     const status=page.locator('#classPeriodStatus');
+    const order=()=>page.locator('#classManageList .directory-name').allTextContents();
+    const highlighted=name=>card(name).evaluate(el=>el.classList.contains('has-planned-lessons'));
     await card(active).waitFor();
     await count(active,5);await count(past,0);
+    assert.deepEqual((await order()).slice(0,2),[active,second]);
+    assert.equal(await highlighted(active),true);assert.equal(await highlighted(second),true);
+    assert.equal(await highlighted(past),false);assert.equal(await highlighted(unused),false);
+    assert.notEqual(await card(active).evaluate(el=>getComputedStyle(el).backgroundColor),await card(past).evaluate(el=>getComputedStyle(el).backgroundColor));
+    assert.notEqual(await card(active).locator('.class-planned-count').evaluate(el=>getComputedStyle(el).color),await card(past).locator('.class-planned-count').evaluate(el=>getComputedStyle(el).color));
     assert.equal(await from.inputValue(),'2026-12-01');assert.equal(await to.inputValue(),'2026-12-31');
     assert.match(await card(active).textContent(),/参加生徒 2人/);
     await to.fill('2026-12-01');await count(active,2);
+    assert.equal(await highlighted(second),false);assert.equal((await order())[0],active);
     await from.fill('');await count(active,2);
     assert.match(await status.textContent(),/両方を入力/);
     await from.fill('2026-12-02');await count(active,2);
     assert.match(await status.textContent(),/終了日は開始日以降/);
     assert.equal(await to.getAttribute('aria-invalid'),'true');
     await to.fill('2026-12-31');await count(active,3);
+    await count(second,4);assert.deepEqual((await order()).slice(0,2),[second,active]);
     assert.equal(await to.getAttribute('aria-invalid'),'false');
     await page.getByRole('button',{name:past+'を削除'}).click();
     await page.getByRole('dialog').getByText(/授業予定・履歴があるため削除できません/).waitFor();
@@ -46,6 +57,7 @@ const {boundary}=require('./homework-detail-browser.cjs');
     await page.getByRole('button',{name:'閉じる',exact:true}).click();
     await page.getByRole('button',{name:'全期間',exact:true}).click();
     await count(active,11);await count(past,1);assert.equal(await from.inputValue(),'');
+    assert.deepEqual(await order(),[active,second,past,unused]);assert.equal(await highlighted(past),true);
     await page.getByRole('button',{name:'今月',exact:true}).click();
     await count(active,5);assert.match(await card(active).textContent(),/参加生徒 2人/);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
