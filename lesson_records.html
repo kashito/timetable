@@ -28,13 +28,14 @@ const params=new URLSearchParams(location.search);const subjectEl=document.getEl
 const splitSubjects=value=>[...new Set(String(value||'').split(/[,、，+＋]/u).map(s=>s.trim()).filter(Boolean))];
 const keyedSubjects=key=>{const parts=String(key||'').split('|');return parts.length===6?parts[5]:'';};
 function subjectsOf(record){
+ if(record.classifiedSubject||record.subjectTab)return [record.classifiedSubject||record.subjectTab];
  const own=splitSubjects(record.subject||keyedSubjects(record.eventKey));if(own.length||record.kind==='teacher-note')return own;
  if(!String(record.eventKey||'').startsWith('GROUP:'))return [];
  const former=Object.keys(record.sourceRecords||{}).map(key=>splitSubjects(keyedSubjects(key)).sort().join('+')).filter(Boolean);
  return former.length&&former.every(value=>value===former[0])?splitSubjects(former[0]):[];
 }
 let activeSubject=splitSubjects(params.getAll('subject').join('+')).join('+');
-const subjectMatches=record=>!activeSubject||record.kind==='teacher-note'||subjectsOf(record).some(name=>splitSubjects(activeSubject).includes(name));
+const subjectMatches=record=>params.get('subjectTab')==='common'&&!activeSubject?!record.classifiedSubject&&!record.subjectTab:!activeSubject||(record.kind==='teacher-note'?!record.subjectTab||record.subjectTab===activeSubject:subjectsOf(record).some(name=>splitSubjects(activeSubject).includes(name)));
 window.RecordSubjectSelection=subjectMatches;
 let selectedClasses=new Set(params.getAll('class').map(c=>c.trim()).filter(Boolean));window.RecordClassSelection=()=>[...selectedClasses];
 let records=[],attendanceByKey={},visibleLimit=50;const attendancePending=new Set(),attendanceFailures=new Set();const reactionPending=new Set(); const esc=s=>String(s??'').replace(/[&<>\"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[m]));

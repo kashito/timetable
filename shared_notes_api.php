@@ -54,6 +54,18 @@ if($action==='post'){
  $text=snText($in,'text',30000);$requestId=snText($in,'requestId',80);if(!preg_match('/^[a-zA-Z0-9_-]{16,80}$/',$requestId))staffFail('詳細を開き直してください。',400);$todo=$in['todo']??false;if(!is_bool($todo))staffFail('TODOの状態を確認してください。',400);$hash=hash('sha256',$class.'|'.$text.($todo?'|TODO|'.json_encode($in['assigneeIds']??null):''));
  foreach($data['notes'] as $n)if(($n['requestId']??'')===$requestId&&($n['authorId']??'')===$actor['id']){if(($n['requestHash']??'')!==$hash)staffFail('前の発言は保存済みです。一覧を確認してください。入力は残しています。',409);snRespond(['ok'=>true,'notes'=>snList(),'duplicate'=>true],JSON_UNESCAPED_UNICODE);exit;}
  $targets=$todo?snTargets($in,$class):snClassRecipients($class);$id=bin2hex(random_bytes(12));$data['notes'][$id]=['id'=>$id,'className'=>$class,'text'=>$text,'author'=>$actor['name'],'authorId'=>$actor['id'],'createdAt'=>$now,'done'=>false,'todo'=>$todo,'recipientIds'=>$targets,'recipientNames'=>snRecipientNames($targets),'reads'=>[$actor['id']=>$now],'completionHistory'=>[],'requestId'=>$requestId,'requestHash'=>$hash];
+}elseif($action==='classify'){
+ $id=snText($in,'id',80);$r=$data['notes'][$id]??$virtual[$id]??null;
+ if(!$r||snClass($r['className'])!==$class)staffFail('このクラスの共有メモが見つかりません。',404);
+ if(!empty($r['todo'])&&!snCanManage($r))staffFail('投稿者または管理者がTODOのタブを変更できます。',403);
+ if(!hash_equals(snVersion($r),snText($in,'version',64)))staffFail('共有メモが更新されました。再読み込みしてください。',409);
+ $label=snText($in,'subjectTab',90,false);
+ require_once __DIR__.'/lesson_subject_classification.php';
+ $context=lessonSubjectClassificationContext(snText($in,'lessonKey',1200));
+ if(snClass($context['className'])!==$class)staffFail('この授業と共有メモのクラスが一致しません。',403);
+ if($label!==''&&!in_array($label,$context['subjects'],true))staffFail('この授業にその科目タブはありません。',400);
+ if($label==='')unset($r['subjectTab']);else $r['subjectTab']=$label;
+ $data['notes'][$id]=$r;unset($virtual[$id]);
 }elseif($action==='editTodo'){
  if($actor['role']!=='admin')staffFail('TODOの本文を編集できるのは管理者のみです。');
  $id=snText($in,'id',80);$r=$data['notes'][$id]??null;

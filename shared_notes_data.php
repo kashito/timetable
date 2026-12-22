@@ -36,7 +36,7 @@ function snTimeline(){
   $out[]=['id'=>$note['id'],'className'=>snClass($note['className']),'text'=>$note['text'],
    'author'=>$note['author']??null,'createdAt'=>$note['createdAt']??null,'legacy'=>!empty($note['legacy']),
    'todo'=>!empty($note['todo']),'done'=>!empty($note['done']),'doneAt'=>$note['doneAt']??null,
-   'doneBy'=>$note['doneBy']??null,'assigneeNames'=>array_values(array_unique($names))];
+   'doneBy'=>$note['doneBy']??null,'assigneeNames'=>array_values(array_unique($names))]+(!empty($note['subjectTab'])?['subjectTab'=>$note['subjectTab']]:[]);
  }
  return $out;
 }

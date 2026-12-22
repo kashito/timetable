@@ -35,6 +35,7 @@ function mount(scope,anchor,key,mode){
  let working=false,formMode='',active=state.active,seq=0,replay=false;
  const slots=new Map();
  let noteList=null,noteView=null,noteToolbar=null,noteSignature=null;
+ let karteRows=[],karteLoaded=false,karteLoading=false,karteBox=null,karteSignature='',commonMemo=null;
  const dialog=node('dialog','','lesson-subject-history-dialog');shell.append(dialog);
  const alive=()=>mounts.get(scope)===view&&shell.isConnected&&!shell.hidden;
  const observer=new MutationObserver(bindFields);
@@ -49,7 +50,9 @@ function mount(scope,anchor,key,mode){
  function dispose(){
   observer.disconnect();clickRoot.removeEventListener('click',route,true);
   slots.forEach(resetSlot);slots.clear();scope.classList.remove('subject-tab-open');
-  restoreNotes();
+  restoreNotes();karteBox?.remove();commonMemo?.classList.remove('lesson-karte-classified');
+  delete scope.dataset.lessonSubjectKey;delete scope.dataset.lessonSubjectActive;delete scope.dataset.lessonSubjectOptions;
+  scope.dispatchEvent(new CustomEvent('lesson-subject-changed',{bubbles:true,detail:{key:'',active:'',subjects:[]}}));
   if(dialog.open)dialog.close();
  }
  function restoreNotes(){
@@ -62,25 +65,64 @@ function mount(scope,anchor,key,mode){
   const section=slots.get('message')?.original.closest('.lesson-detail-teachers');
   const list=section?.querySelector('.shared-notes-list:not(.lesson-subject-note-list)');
   if(!list)return;
-  if(noteList!==list){
-   restoreNotes();noteList=list;
-   noteView=node('div','','shared-notes-list lesson-subject-note-list');
-   list.classList.add('lesson-subject-common-input');list.after(noteView);
-   noteToolbar=section.querySelector('.shared-notes-toolbar');noteToolbar?.setAttribute('inert','');
-  }
-  const rows=(fields(active).history||[]).filter(row=>row.message);
-  const signature=JSON.stringify(rows);
-  if(signature===noteSignature)return;
-  noteSignature=signature;
-  noteView.replaceChildren(...rows.map(row=>{
-   const article=node('article','','shared-note');
-   article.append(node('div',row.message,'shared-note-text'),node('div',[row.by,row.date].filter(Boolean).join(' ／ '),'shared-note-meta'));
-   return article;
-  }));
-  if(!rows.length)noteView.append(node('p','この科目の過去の連絡はありません。','ws-muted'));
+  if(noteList!==list){restoreNotes();noteList=list;noteView=node('div','','shared-notes-list lesson-subject-note-list');list.after(noteView);}
+  const draft=fields(active),rows=(draft.history||[]).filter(row=>row.message);
+  const signature=JSON.stringify(rows);if(signature===noteSignature)return;noteSignature=signature;
+  noteView.replaceChildren(...rows.map(row=>{const article=node('article','','shared-note');article.append(node('div',row.message,'shared-note-text'),node('div',[row.by,row.date].filter(Boolean).join(' ／ '),'shared-note-meta'));return article;}));
+  noteView.hidden=!rows.length;
+ }
+ function publishTab(){
+  const values=JSON.stringify(state.subjects);
+  if(scope.dataset.lessonSubjectKey===key&&scope.dataset.lessonSubjectActive===active&&scope.dataset.lessonSubjectOptions===values)return;
+  scope.dataset.lessonSubjectKey=key;scope.dataset.lessonSubjectActive=active;scope.dataset.lessonSubjectOptions=values;
+  scope.dispatchEvent(new CustomEvent('lesson-subject-changed',{bubbles:true,detail:{key,active,subjects:state.subjects.slice()}}));
+ }
+ async function requestKarte(body){
+  const res=await fetch('lesson_karte_classification_api.php'+(body?'':'?'+new URLSearchParams({key})),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,...body})}:{cache:'no-store'});
+  const data=await res.json().catch(()=>null);if(!res.ok||!data?.ok)throw Error(data?.error||'カルテの分類を読み込めません。');return data.rows||[];
+ }
+ async function loadKarte(){
+  if(karteLoading)return;karteLoading=true;
+  try{karteRows=await requestKarte();karteLoaded=true;}catch(e){say(e.message,true);}
+  finally{karteLoading=false;if(alive())paintKarte();}
+ }
+ function paintKarte(){
+  if(!alive()||!karteLoaded)return;
+  const original=scope.querySelector(inputs.memo);if(!original)return;
+  if(commonMemo!==original){commonMemo?.classList.remove('lesson-karte-classified');commonMemo=original;}
+  const current=karteRows.find(row=>row.current),visible=karteRows.filter(row=>(row.subject||'')===active);
+  original.classList.toggle('lesson-karte-classified',!!current?.subject);
+  if(!karteBox||!karteBox.isConnected){karteBox=node('div','','lesson-karte-classification');original.after(karteBox);karteSignature='';}
+  const signature=JSON.stringify([active,state.subjects,visible,current?.subject,karteLoading]);if(signature===karteSignature)return;karteSignature=signature;
+  karteBox.replaceChildren();
+  if(!active&&current?.subject)karteBox.append(node('p','今回の既存カルテは「'+current.subject+'」へ分類済みです。','ws-muted'));
+  if(!state.subjects.length)return;
+  const details=node('details');details.append(node('summary','既存カルテを分類（'+visible.length+'件）'));
+  const buildRow=row=>{
+   const article=node('article','','lesson-subject-history-item');
+   article.append(node('strong',[row.current?'今回':row.date,row.slot,row.by].filter(Boolean).join(' ／ ')));
+   article.append(node('p',row.memo));
+   const select=node('select');select.setAttribute('aria-label','カルテの分類先');
+   for(const label of ['',...new Set(state.subjects)])select.append(new Option(label||'共通',label));
+   select.value=row.subject||'';
+   const move=button('移動',async()=>{
+    if(karteLoading||select.value===(row.subject||''))return;
+    if(row.current&&original.value.trim()!==row.memo.trim()){say('入力中のカルテを先に保存し、詳細画面を開き直してください。',true);return;}
+    if(fields(active).dirty){say('入力中のカルテを先に保存してください。',true);return;}
+    karteLoading=true;move.disabled=true;
+    try{karteRows=await requestKarte({recordKey:row.key,subject:select.value,from:row.subject||'',revision:row.revision});say('カルテの分類を保存しました。');await load(active);}
+    catch(e){say(e.message,true);}finally{karteLoading=false;karteSignature='';if(alive())paintKarte();}
+   });article.append(select,move);return article;
+  };
+  // Current classified record is visible in its assigned tab only.
+  if(active&&current?.subject===active)karteBox.append(buildRow(current));
+  for(const row of visible)if(!(active&&row.current))details.append(buildRow(row));
+  if(visible.length)karteBox.append(details);
  }
  function bindFields(){
-  if(!alive()||!active)return;
+  if(!alive())return;
+  paintKarte();
+  if(!active)return;
   for(const [field,selector] of Object.entries(inputs)){
    const original=scope.querySelector(selector),prior=slots.get(field);
    if(!original)continue;
@@ -137,7 +179,7 @@ function mount(scope,anchor,key,mode){
  function route(event){
   if(!alive()||!active||replay)return;
   const control=event.target.closest('button,a');if(!control||shell.contains(control)||!scope.contains(control)&&!(mode==='group'&&control.id==='groupSave'))return;
-  const isHistory=control.matches('a[href^="lesson_records.html"]');
+  const isHistory=control.matches('a[href*="lesson_records.html"]');
   const isCurrent=control.matches('.lesson-current-karte');
   const isRecord=control.matches('.recording-save')&&control.closest('.lesson-detail-karte');
   const isPending=control.matches('.recording-tbd')&&control.closest('.lesson-detail-karte');
@@ -179,7 +221,7 @@ function mount(scope,anchor,key,mode){
    state.loaded=true;state.subjects=data.subjects||[];state.suggestions=data.suggestions||[];
    if(subject)accepts(subject,data);
    if(active&&!state.subjects.includes(active)&&!state.drafts.get(active)?.dirty)active=state.active='';
-   say('');render();
+   say('');render();if(dialog.open&&subject===active)renderHistory();
   }catch(e){
    if(!alive()||loadId!==seq)return;
    say(e.message,true);render();
@@ -233,7 +275,8 @@ function mount(scope,anchor,key,mode){
    if(state.subjects.length>1){const mergeButton=button('タブを合併',()=>{if(working)return;formMode=formMode==='merge'?'':'merge';renderForm();form.querySelector('select')?.focus();});mergeButton.disabled=!active;actions.append(mergeButton);}
   }
   renderForm();
-  scope.classList.toggle('subject-tab-open',!!active);
+  scope.classList.toggle('subject-tab-open',!!active);publishTab();
+  scope.querySelectorAll('a[href*="lesson_records.html"]').forEach(a=>{const u=new URL(a.href,location.href);if(!active)u.searchParams.set('subjectTab','common');else u.searchParams.delete('subjectTab');if(u.href!==a.href)a.setAttribute("href",u.pathname.split("/").pop()+u.search+u.hash);});
   bindFields();for(const field of slots.keys())paintField(field);if(!active)restoreNotes();
   if(hadTabFocus)list.querySelector('[aria-selected=true]')?.focus({preventScroll:true});
  }
@@ -274,7 +317,9 @@ function mount(scope,anchor,key,mode){
   if(!confirm('「'+source+'」を「'+target+'」にまとめますか？\nカルテと連絡は元のタブ名付きで残ります。ほかの日や「共通」は変更しません。'))return;
   working=true;say('合併中…');
   try{
-   const [from,to]=await Promise.all([api(key,null,source),api(key,null,target)]);
+   let [from,to]=await Promise.all([api(key,null,source),api(key,null,target)]);
+   if(!from.entry.revision){await api(key,{action:'add',subject:source});from=await api(key,null,source);}
+   if(!to.entry.revision){await api(key,{action:'add',subject:target});to=await api(key,null,target);}
    if(fields(source).dirty||fields(target).dirty)throw new Error('合併する両方のタブを先に保存してください。');
    const data=await api(key,{action:'merge',subject:target,source,revision:to.entry.revision,sourceRevision:from.entry.revision,confirmed:true});
    state.subjects=state.subjects.filter(x=>x!==source);state.drafts.delete(source);
@@ -283,7 +328,7 @@ function mount(scope,anchor,key,mode){
   }catch(e){if(alive())say(e.message,true);}
   finally{working=false;}
  }
- render();load(active,true);
+ render();load(active,true);loadKarte();
 }
 function clear(scope){
  const current=mounts.get(scope);if(!current)return;current.shell.hidden=true;current.dispose();

@@ -2,6 +2,7 @@
 // Staff-only subject notes. The common lesson record, attendance and student-facing
 // homework stay on their original paths and are never rewritten by this endpoint.
 require_once __DIR__.'/lesson_groups.php';
+require_once __DIR__.'/lesson_subject_classification.php';
 $actor=staffRequire();
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, private');
@@ -127,12 +128,13 @@ foreach($all as $recordScope=>$previous){
 // Read prior common Karte only when it already had this one explicit subject.
 // Ambiguous/multi-subject common notes are not guessed or assigned to a tab.
 if($label!==''){
- $oldRecords=readJsonStrict($dir.'/lesson_records.json');
+ $oldRecords=groupRecordList(currentLessonEntries(readJsonStrict($dir.'/lesson_records.json')));$karteMap=lessonSubjectKarteMap();
  foreach($oldRecords as $recordKey=>$record){
   if(!is_array($record)||trim((string)($record['memo']??''))===''||in_array(trim($record['memo']),['未定','入力不要'],true))continue;
   $name=$record['className']??'';$oldDate=str_replace('/','-',$record['date']??'');
   if(!$classesEqual($name)||$oldDate===''||$oldDate>=$date)continue;
-  $names=preg_split('/[,、，+]/u',trim((string)($record['subject']??'')));
+  $classified=lessonSubjectKarteLabel((string)$recordKey,$record,$karteMap);
+  $names=$classified!==''?[$classified]:preg_split('/[,、，+]/u',trim((string)($record['subject']??'')));
   if($names!==[$label])continue;
   $stamp=$oldDate.'|'.($record['slot']??'').'|'.hash('sha256',$record['memo']);
   if(isset($seenHistory[$stamp]))continue;$seenHistory[$stamp]=true;
@@ -141,6 +143,8 @@ if($label!==''){
 }
 usort($history,fn($a,$b)=>strcmp($b['date'].' '.$b['start'],$a['date'].' '.$a['start']));
 foreach($items as $item)$addLabel($item['label']??'');
-echo json_encode(['ok'=>true,'subjects'=>array_values(array_map(fn($item)=>$item['label'],$items)),
+$classification=lessonSubjectClassificationContext($key);
+foreach($classification['subjects'] as $name)$addLabel($name);
+echo json_encode(['ok'=>true,'subjects'=>$classification['subjects'],
  'suggestions'=>array_values(array_slice($suggested,0,45)), 'entry'=>subjectEntry($items[$id]??[]),
  'history'=>array_slice($history,0,10)],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);

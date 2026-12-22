@@ -109,3 +109,9 @@
 #teacherOpsModal .lesson-subject-tabs{margin:10px 12px;flex:none}
 @media(max-width:600px){.lesson-subject-tabs{padding:10px}.lesson-subject-tablist .ws-button,.lesson-subject-actions .ws-button{min-height:42px}.lesson-subject-head{gap:6px}}
 .lesson-subject-actions .lesson-subject-suggest{border-style:dashed;background:#f5f9fc}
+
+.lesson-karte-classified{display:none!important}
+.lesson-karte-classification{margin:6px 0;color:inherit;font-size:14px}
+.lesson-karte-classification article p{white-space:pre-wrap;overflow-wrap:anywhere}
+.lesson-karte-classification select{font:inherit;max-width:100%;margin-right:6px}
+.lesson-karte-classification summary{cursor:pointer;font-weight:600}

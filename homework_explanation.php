@@ -170,14 +170,20 @@ function homeworkSharedCatalog($student){
  }return array_values($result);
 }
 function recordingSharedHomework($key){
- $context=recordingContext($key);$series=homeworkSharedSeriesId(homeworkRecordOwner($context['key'],[],homeworkSharedRows()));$items=[];$date='';$end='';
+ $context=recordingContext($key);$series=homeworkSharedSeriesId(homeworkRecordOwner($context['key'],[],homeworkSharedRows()));$items=[];$upcoming=[];$date='';$end='';
+ require_once __DIR__.'/homework_subject_data.php';$tabAssignments=homeworkSubjectMap($context['className']);
  foreach(homeworkSharedAssignments(true,true,true) as $item){
-  if($item['seriesId']!==$series||$item['assignedDate']>$context['date']||($item['kind']==='next'&&$item['assignedDate']===$context['date']))continue;
+  if($item['seriesId']!==$series)continue;
+  $item['subjectTab']=homeworkSubjectForItem($item,$tabAssignments);
+  $isUpcoming=$item['assignedDate']>$context['date']||($item['kind']==='next'&&$item['assignedDate']===$context['date']);
   // Compare calendar dates in JST, not the current clock: same-day deadlines
   // are due for this lesson, while postponed tasks stay available to restore.
-  if(!$item['postponed']&&$item['dueDate']!==''&&$item['dueDate']>$context['date'])continue;
+  if($isUpcoming||(!$item['postponed']&&$item['dueDate']!==''&&$item['dueDate']>$context['date'])){
+   if(!$item['checked']&&!$item['postponed'])$upcoming[]=array_intersect_key($item,array_flip(['id','aliases','text','subjectTab','dueDate','dueTime','targetDate','assignedDate','assignmentSources','attachments']));
+   continue;
+  }
   $items[]=$item;if($item['assignedDate']>$date)$date=$item['assignedDate'];
  }
  foreach(policyRows() as $r)if(homeworkSharedSeriesId($r)===$series&&recordingDate($r['日付'])===$date&&groupRowTime($r,'終了')>$end)$end=groupRowTime($r,'終了');
- return ['student'=>'','students'=>[],'completionScope'=>'explanation','canPostpone'=>homeworkPostponementReady(),'date'=>$date,'endTime'=>$end,'endedAt'=>$date!==''&&$end!==''?$date.'T'.$end.':00+09:00':null,'serverNow'=>date('c'),'items'=>$items,'homework'=>implode("\n",array_column(array_filter($items,fn($i)=>!$i['checked']&&!$i['postponed']),'text')),'dueDate'=>$context['date']];
+ return ['student'=>'','students'=>[],'completionScope'=>'explanation','canPostpone'=>homeworkPostponementReady(),'date'=>$date,'endTime'=>$end,'endedAt'=>$date!==''&&$end!==''?$date.'T'.$end.':00+09:00':null,'serverNow'=>date('c'),'items'=>$items,'upcoming'=>$upcoming,'homework'=>implode("\n",array_column(array_filter($items,fn($i)=>!$i['checked']&&!$i['postponed']),'text')),'dueDate'=>$context['date']];
 }

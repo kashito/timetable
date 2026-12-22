@@ -35,6 +35,7 @@ if($_SERVER['REQUEST_METHOD']==='GET'){
   if($getAction==='karte_list'){
    require_once __DIR__.'/lesson_record_context.php';
    $records=homeworkDecorateRecords(recordKarteList($all,$raw));
+   require_once __DIR__.'/lesson_subject_classification.php';$karteMap=lessonSubjectKarteMap();foreach($records as $recordKey=>&$item)$item['classifiedSubject']=lessonSubjectKarteLabel((string)$recordKey,$item,$karteMap);unset($item);
    echo json_encode(['ok'=>true,'records'=>(object)$records,'timings'=>(object)recordLessonTimings($records)],JSON_UNESCAPED_UNICODE);exit;
   }
   foreach($all as &$item)$item['_revision']=recordRevision($item);unset($item);

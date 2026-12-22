@@ -13,6 +13,7 @@ const {boundary}=require('./homework-detail-browser.cjs');
     page.on('dialog',dialog=>dialog.accept());
     await page.clock.setFixedTime(new Date('2026-10-07T03:00:00Z'));
     await boundary(context,{linked:mode==='group'});
+    await context.route('**/lesson_karte_classification_api.php*',r=>r.fulfill({json:{ok:true,rows:[]}}));
     const notes=new Map(),calls=[];
     const entry=x=>notes.get(x)||{revision:'',memo:'',message:''};
     await context.route('**/lesson_subject_api.php*',async r=>{

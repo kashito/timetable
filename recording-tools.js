@@ -54,31 +54,45 @@ function repairGroup(){
 }
 function previousMeta(j){if(!j.date)return '前回の授業はありません。';const date=new Date(j.date+'T00:00:00Z'),weekday=['日','月','火','水','木','金','土'][date.getUTCDay()];return j.date+'（'+weekday+'）'+(j.endTime?' '+j.endTime+'終了':'');}
 function elapsed(box){const end=Date.parse(box.dataset.endedAt);if(!Number.isFinite(end))return;const now=Date.now()+Number(box.dataset.clockOffset||0),hours=Math.floor(Math.abs(now-end)/3600000);box.textContent=(now>=end?'前回の授業終了：':'前回の授業終了まで ')+Math.floor(hours/24)+'日と'+hours%24+'時間'+(now>=end?'前':'');}
+const homeworkTabViews=new WeakMap();
+document.addEventListener('lesson-subject-changed',e=>{
+ for(const box of e.target.querySelectorAll('.recording-previous')){
+  const paint=homeworkTabViews.get(box);if(paint)paint();
+ }
+});
 function previousHomework(box,j,key,current){
  const wasOpen=box.dataset.loadedKey===key&&box.querySelector('.recording-homework-postponed')?.open;
- const items=Array.isArray(j.items)?j.items:[];box.innerHTML='<strong>この授業までの宿題・授業／解説の完了</strong>';
- if(!items.length){box.insertAdjacentHTML('beforeend','<p>引き続き取り組む宿題はありません。</p>');return;}
+ const items=Array.isArray(j.items)?j.items:[];
+ const tabScope=()=>box.closest('[data-lesson-subject-key]');
+ const activeTab=()=>tabScope()?.dataset.lessonSubjectActive||'';
+ const visible=item=>j.completionScope!=='explanation'||(item.subjectTab||'')===activeTab();
+ const shown=items.filter(visible),future=(j.upcoming||[]).filter(visible);
+ const futureWasOpen=box.querySelector('.recording-homework-upcoming')?.open;
+ if(futureWasOpen)box.dataset.subjectUpcomingOpen=key;
+ box.innerHTML='<strong>この授業までの宿題・授業／解説の完了</strong>';
+ homeworkTabViews.set(box,()=>{if(current())previousHomework(box,j,key,current);});
+ if(!shown.length&&!future.length){box.insertAdjacentHTML('beforeend','<p>引き続き取り組む宿題はありません。</p>');return;}
  const pending=document.createElement('div');pending.className='recording-homework-list';
  const complete=document.createElement('details');complete.innerHTML='<summary>授業・解説が完了した宿題</summary>';
  const postponed=document.createElement('details');postponed.className='recording-homework-postponed';postponed.innerHTML='<summary>先送り課題一覧</summary>';const justPostponed=box.dataset.openPostponedFor===key&&items.some(item=>item.id===box.dataset.openPostponedTask&&item.postponed);
  postponed.open=!!(j.openPostponed||wasOpen||justPostponed);
  if(justPostponed){delete box.dataset.openPostponedFor;delete box.dataset.openPostponedTask;}
- const count=items.filter(item=>item.postponed).length;
+ const count=shown.filter(item=>item.postponed).length;
  postponed.querySelector('summary').textContent='先送り課題一覧（'+count+'件）';
- complete.hidden=!items.some(item=>item.checked&&!item.postponed);
+ complete.hidden=!shown.some(item=>item.checked&&!item.postponed);
  postponed.hidden=!count;box.append(pending,postponed,complete);
  let busy=false;
  const save=async(item,change,control)=>{
   if(busy)return;busy=true;
   if(change.action==='postpone'){box.dataset.openPostponedFor=key;box.dataset.openPostponedTask=item.id;}
-  const controls=[...box.querySelectorAll('input,button')];controls.forEach(e=>e.disabled=true);
+  const controls=[...box.querySelectorAll('input,button,select')].filter(el=>!el.disabled);controls.forEach(e=>e.disabled=true);
   box.querySelector('.recording-homework-error')?.remove();
   try{
    const result=await Workspace.api('homework_explanation_api.php',{taskId:item.id,...change,expectedRevision:item.revision});
    if(!current())return;
    // The visibility decision is made on the server; switch rows immediately
    // once it confirms the write, without waiting for the watcher.
-   const next={...j,items:items.map(row=>row.id===item.id?{...row,...result.item}:row),openPostponed:postponed.open||change.action==='postpone'};
+   const next={...j,items:items.map(row=>row.id===item.id?{...row,...result.item,subjectTab:row.subjectTab}:row),openPostponed:postponed.open||change.action==='postpone'};
    previousHomework(box,next,key,current);
    const focus=change.action==='postpone'?box.querySelector('.recording-homework-postponed summary'):box.querySelector('[data-homework-task="'+CSS.escape(item.id)+'"]');
    focus?.focus({preventScroll:true});
@@ -89,7 +103,31 @@ function previousHomework(box,j,key,current){
    const error=document.createElement('small');error.className='recording-homework-error';error.setAttribute('role','alert');error.textContent=e.message;box.append(error);
   }finally{busy=false;controls.forEach(e=>e.disabled=false);}
  };
- for(const item of items){
+ function classificationSelect(item){
+  if(j.completionScope==='explanation'&&!item.checked&&!item.postponed){
+   let tabs=[];try{tabs=JSON.parse(tabScope()?.dataset.lessonSubjectOptions||'[]');}catch{}
+   if(tabs.length||item.subjectTab){
+    const select=document.createElement('select');select.className='ws-button recording-homework-subject';
+    select.setAttribute('aria-label',item.text+'の分類先');select.title='科目タブに分類';
+    const prior=item.subjectTab||'';
+    select.append(new Option('分類：共通',''),...Array.from(new Set([...tabs,...(prior?[prior]:[])])).filter(Boolean).map(label=>new Option('分類：'+label,label)));
+    select.value=prior;
+    select.oninput=e=>e.stopPropagation();
+    select.onchange=async e=>{
+     e.stopPropagation();if(busy){select.value=prior;return;}busy=true;const subject=select.value;
+     const enabled=[...box.querySelectorAll('input,button,select')].filter(el=>!el.disabled);enabled.forEach(el=>el.disabled=true);
+     try{
+      const result=await Workspace.api('homework_subject_api.php',{key,taskId:item.id,subject,expected:prior});
+      item.subjectTab=result.subject;if(current())previousHomework(box,j,key,current);
+     }catch(error){
+      if(current()){select.value=prior;const status=document.createElement('small');status.className='recording-homework-error';status.setAttribute('role','alert');status.textContent=error.message;box.querySelector('.recording-homework-error')?.remove();box.append(status);}
+     }finally{busy=false;enabled.forEach(el=>el.disabled=false);}
+    };
+    return select;
+   }
+  }
+ }
+ for(const item of shown){
   const row=document.createElement('div');row.className='recording-homework-row';
   const text=Workspace.esc(item.text)+(item.dueDate?'<small>期限：'+Workspace.esc(item.dueDate+(item.dueTime?' '+item.dueTime+'（日本時間）':''))+'</small>':'');
   const label=document.createElement(item.postponed?'div':'label');label.className='recording-homework-item'+(item.checked?' is-checked':'');
@@ -103,11 +141,27 @@ function previousHomework(box,j,key,current){
   if(item.postponed||(j.canPostpone&&!item.checked)){
    const b=document.createElement('button');b.type='button';b.className='ws-button recording-homework-move';b.textContent=item.postponed?'復活':'先送り';b.setAttribute('aria-label',item.text+'を'+b.textContent);b.onclick=event=>{event.stopPropagation();save(item,{action:item.postponed?'restore':'postpone'},b);};row.append(b);
   }
+  const choose=classificationSelect(item);if(choose)row.append(choose);
   const target=item.postponed?postponed:item.checked?complete:pending;
   target.append(row);
-  for(const file of item.attachments||[]){const link=document.createElement('a');link.href='student_file_download.php?id='+encodeURIComponent(file.id);link.textContent='資料：'+file.name;link.target='_blank';link.rel='noopener';target.append(link);}
+  for(const file of item.attachments||[]){const link=document.createElement('a');link.href='student_file_download.php?id='+encodeURIComponent(file.id);link.textContent='資料：'+file.name;link.target='_blank';link.rel='noopener';row.append(link);}
  }
- if(!items.some(item=>!item.checked&&!item.postponed))pending.textContent='引き続き取り組む宿題はありません。';
+ if(!shown.some(item=>!item.checked&&!item.postponed))pending.textContent='引き続き取り組む宿題はありません。';
+ if(future.length){
+  const upcoming=document.createElement('details');upcoming.className='recording-homework-upcoming';
+  upcoming.open=box.dataset.subjectUpcomingOpen===key;
+  upcoming.ontoggle=()=>{if(upcoming.open)box.dataset.subjectUpcomingOpen=key;else if(upcoming.isConnected)delete box.dataset.subjectUpcomingOpen;};
+  const summary=document.createElement('summary');summary.textContent='これからの宿題・タブ分類（'+future.length+'件）';upcoming.append(summary);
+  for(const item of future){
+   const row=document.createElement('div');row.className='recording-homework-row';
+   const title=document.createElement('span');title.textContent=item.text;row.append(title);
+   const date=item.dueDate||item.targetDate;
+   if(date){const due=document.createElement('small');due.textContent='期限：'+date+(item.dueTime?' '+item.dueTime+'（日本時間）':'');title.append(document.createElement('br'),due);}
+   const choose=classificationSelect(item);if(choose)row.append(choose);
+   upcoming.append(row);
+  }
+  box.append(upcoming);
+ }
  const note=document.createElement('small');note.textContent=j.canPostpone?'授業・解説を終えた宿題は完了にチェック。「先送り」にした宿題は生徒に表示されず、「復活」で元の期限・資料のまま一覧に戻ります。':'授業・解説を終えた宿題は完了にチェックします。未完了は次回にも繰り越します。';box.append(note);
  const meta=document.createElement('small');meta.className='recording-previous-meta';meta.textContent=previousMeta(j);box.append(meta);if(j.endedAt){const e=document.createElement('small');e.className='recording-elapsed';e.dataset.endedAt=j.endedAt;e.dataset.clockOffset=String(Date.parse(j.serverNow)-Date.now());box.append(e);elapsed(e);}
 }
