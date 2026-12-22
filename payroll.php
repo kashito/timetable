@@ -12,7 +12,7 @@ $payrollExcludedNames=staffSiteSettings(true)['payrollExcludedNames']; ?>
 .lesson-link{background:transparent;border:0;padding:4px 0;text-align:left;color:#2457b3;text-decoration:underline;text-underline-offset:3px;white-space:normal}.lesson-link:hover{color:#103e95}.payroll-dialog{border:0;border-radius:14px;padding:0;width:min(800px,94vw);max-height:88dvh;color:#172033}.payroll-dialog::backdrop{background:#172d4670}.payroll-dialog-inner{display:flex;flex-direction:column;max-height:88dvh}.payroll-dialog header{position:static;flex:none}.payroll-dialog h2{font-size:18px;margin:0}.payroll-dialog-body{padding:16px;overflow:auto}.payroll-lesson{display:flex;gap:16px;justify-content:space-between;padding:12px 0;border-top:1px solid #dfe5ee;font-size:14px}.payroll-lesson p{margin:5px 0;color:#526477}.payroll-lesson a{display:block;padding:8px 0}.payroll-lesson>div{min-width:0;overflow-wrap:anywhere}@media(max-width:600px){.payroll-lesson{flex-direction:column;gap:0}.payroll-dialog header{flex-direction:row}}
 .payroll-month-navigation{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.payroll-month-navigation output{min-width:9em;text-align:center;font-size:16px;font-weight:800;overflow-wrap:anywhere}.controls .payroll-month-navigation{flex:1 1 100%}.payroll-rate-drafts{font-size:13px;color:#8a4b08;overflow-wrap:anywhere}
 </style>
-<link rel="stylesheet" href="payroll-adjustments.css?v=20261021-generator-links"><link rel="stylesheet" href="payroll-calendar.css?v=20261221-date-links"><link rel="stylesheet" href="workspace-ui.css?v=20260912-r24"></head>
+<link rel="stylesheet" href="payroll-adjustments.css?v=20261021-generator-links"><link rel="stylesheet" href="payroll-calendar.css?v=20261222-today"><link rel="stylesheet" href="workspace-ui.css?v=20260912-r24"></head>
 <body>
 <header><div><small>進学教室 志学館</small><h1>給与計算</h1></div><div><a href="schedule_generator.html">時間割データ生成へ戻る</a></div></header>
 <div class="wrap"><p class="r45-build" style="font-size:11px;color:#607080;margin:4px 0;text-align:right">更新版 r45</p>
@@ -127,14 +127,16 @@ function renderPayrollCalendar(offset=0){
  $('payrollCalendarNext').disabled=calendarMonthIndex===max;
  const firstDay=new Date(0);firstDay.setUTCFullYear(year,month-1,1);
  const lead=firstDay.getUTCDay(),pad=n=>String(n).padStart(2,'0'),prefix=String(year).padStart(4,'0')+'-'+pad(month)+'-';
+ const today=payrollToday();
  const entries=Array.from({length:lead},()=>'<li class="payroll-calendar-empty" aria-hidden="true"></li>');
  for(let i=1;i<=payrollMonthLast(year,month);i++){
   const date=prefix+pad(i),weekday=(lead+i-1)%7,inRange=date>=from&&date<=to,day=inRange?calendarDays.get(date):null;
   const detail=day?'<div class="payroll-calendar-pay"><strong class="payroll-day-amount">'+(day.missing?(day.count>day.missing?'設定済 '+calendarYen(day.amount):'') : calendarYen(day.amount))+'</strong>'+(day.missing?'<small class="payroll-day-missing">未設定 '+day.missing+'コマ</small>':'')+'<small class="payroll-day-count">計 '+day.count+'コマ</small></div>'
    :inRange?'<div class="payroll-calendar-pay"><small class="muted">授業なし</small></div>':'';
-  const label='<time datetime="'+date+'">'+i+'<span class="payroll-day-weekday">日（'+calendarWeek[weekday]+'）</span></time>';
-  const content=inRange?'<a class="payroll-calendar-link" href="schedule_generator.php?date='+date+'" target="_blank" rel="noopener" aria-label="'+date+'のコマ生成を別タブで開く">'+label+'<span class="payroll-day-open" aria-hidden="true">↗</span>'+detail+'</a>':label;
-  entries.push('<li class="payroll-calendar-day'+(inRange?'':' is-outside')+(weekday===0||weekday===6?' is-weekend':'')+'" data-date="'+date+'">'+content+'</li>');
+  const isToday=date===today;
+  const label='<time datetime="'+date+'"'+(isToday?' aria-current="date"':'')+'>'+i+'<span class="payroll-day-weekday">日（'+calendarWeek[weekday]+'）</span>'+(isToday?' <span class="payroll-day-today">今日</span>':'')+'</time>';
+  const content=inRange?'<a class="payroll-calendar-link" href="schedule_generator.php?date='+date+'" target="_blank" rel="noopener" aria-label="'+date+(isToday?'（今日）':'')+'のコマ生成を別タブで開く">'+label+'<span class="payroll-day-open" aria-hidden="true">↗</span>'+detail+'</a>':label;
+  entries.push('<li class="payroll-calendar-day'+(inRange?'':' is-outside')+(weekday===0||weekday===6?' is-weekend':'')+(isToday?' is-today':'')+'" data-date="'+date+'">'+content+'</li>');
  }
  $('payrollCalendarDays').innerHTML=entries.join('');
 }
