@@ -58,7 +58,8 @@ const event=(id,date,category='test')=>({id,title:'試験'+id,category,startDate
  const outerFit=await page.evaluate(()=>{const box=document.querySelector('.bg-countdown').getBoundingClientRect();return{overflow:getComputedStyle(document.body).overflowY,bottom:box.bottom,height:innerHeight};});
  assert.equal(outerFit.overflow,'hidden');assert(outerFit.bottom<=outerFit.height+1,`countdown frame exceeds viewport: ${JSON.stringify(outerFit)}`);
  const innerFit=await frame.locator('body').evaluate(()=>({htmlOverflow:getComputedStyle(document.documentElement).overflowY,bodyOverflow:getComputedStyle(document.body).overflowY,background:getComputedStyle(document.body).backgroundColor,hostBackground:getComputedStyle(document.documentElement).getPropertyValue('--countdown-host-bg').trim(),scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth}));
- assert.equal(innerFit.htmlOverflow,'hidden');assert.equal(innerFit.bodyOverflow,'hidden');assert.equal(innerFit.background,'rgba(0, 0, 0, 0)');assert(innerFit.hostBackground);assert(innerFit.scrollWidth<=innerFit.clientWidth+1,`countdown frame scrolls horizontally: ${JSON.stringify(innerFit)}`);
+ assert.equal(innerFit.htmlOverflow,'hidden');assert.equal(innerFit.bodyOverflow,'hidden');assert.equal(innerFit.background,'rgb(255, 255, 255)');assert(innerFit.hostBackground);assert(innerFit.scrollWidth<=innerFit.clientWidth+1,`countdown frame scrolls horizontally: ${JSON.stringify(innerFit)}`);
+ assert.equal(await frame.locator('.countdown-row').first().evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
  await page.screenshot({path:path.join(tmp,'countdown-tested.png')});
  await page.clock.fastForward(10000);assert.equal(await page.locator('.bg-stage').isVisible(),true);
  await page.clock.fastForward(10000);assert.equal(await page.locator('.bg-stage').isVisible(),false);
@@ -73,6 +74,14 @@ const event=(id,date,category='test')=>({id,title:'試験'+id,category,startDate
  assert.equal(await page.locator('.daily-board').getAttribute('class').then(v=>v.includes('db-direct-reorder')),true);const beforeDirect=dailyPosts.length,directRows=page.locator('.db-row'),directSource=directRows.first().locator('.db-free-message'),directTarget=await directRows.nth(1).boundingBox();await directSource.hover();await page.mouse.down();await page.mouse.move(directTarget.x+directTarget.width/2,directTarget.y+directTarget.height-5,{steps:5});await page.mouse.up();for(let i=0;i<30&&dailyPosts.length===beforeDirect;i++)await new Promise(r=>setTimeout(r,50));assert.equal(dailyPosts.length,beforeDirect+1);const directPayload=dailyPosts.at(-1);assert.equal(directPayload.board,'blue');assert.deepEqual(directPayload.rows.map(r=>r.id),['syntheticrow4','syntheticrow2','syntheticrow3','syntheticrow1','syntheticrow5','syntheticrow6']);
  // More than three events page correctly; empty and past-only lists are explicit.
  await page.goto(url+'/countdown.html?embed=1');events=[event('one','2026-10-08'),event('two','2026-10-09'),event('three','2026-10-10'),event('fourth','2026-10-11')];await page.reload();await page.locator('.countdown-row').first().waitFor();assert.equal(await page.locator('.countdown-row').count(),3);assert.equal(await page.locator('header').isVisible(),false);assert.equal(await page.locator('footer').isVisible(),false);await page.clock.fastForward(10000);assert.equal(await page.locator('.countdown-row').count(),1);
+ await page.goto(url+'/countdown.html');await page.locator('.countdown-row').first().waitFor();
+ for(const width of [1280,390,320]){
+  await page.setViewportSize({width,height:760});
+  assert.equal(await page.locator('body').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
+  assert.equal(await page.locator('.countdown-row').first().evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+ }
+ await page.setViewportSize({width:1280,height:1200});
  events=[event('past','2026-10-03')];await page.reload();await page.locator('.countdown-empty').waitFor();events=[];await page.reload();await page.locator('.countdown-empty').waitFor();
  // The same open monitor crosses Japan midnight and reads the new daily content.
  events=[event('four','2026-10-08')];await page.clock.setSystemTime(new Date('2026-10-04T14:59:50Z'));await page.goto(url+'/daily_board.html?mode=monitor');await page.waitForFunction(()=>document.querySelector('.bg-controls span')?.textContent.includes('25秒'));
