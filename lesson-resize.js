@@ -77,7 +77,10 @@
   }
   throw new Error(result.error||'時刻を保存できませんでした。');
  }
- function limits(card,edge){const ss=slots(card),firstEnd=minutes(card.dataset.resizeFirstEnd||SLOT_TIMES[ss[0]]?.[1]),lastStart=minutes(card.dataset.resizeLastStart||SLOT_TIMES[ss.at(-1)]?.[0]);return edge==='start'?{min:minutes(SLOT_TIMES['①'][0]),max:(ss.length>1?firstEnd:minutes(card.dataset.end))-5}:{min:(ss.length>1?lastStart:minutes(card.dataset.start))+5,max:minutes(SLOT_TIMES['⑪'][1])};}
+ function memberStarts(card){const ss=slots(card);let starts=[];try{starts=JSON.parse(card.dataset.resizeMemberStarts||'[]')}catch{}return ss.map((slot,i)=>minutes(starts[i]||(i===ss.length-1?card.dataset.resizeLastStart:'')||SLOT_TIMES[slot]?.[0]));}
+ function limits(card,edge){const ss=slots(card),firstEnd=minutes(card.dataset.resizeFirstEnd||SLOT_TIMES[ss[0]]?.[1]);return edge==='start'?{min:minutes(SLOT_TIMES['①'][0]),max:(ss.length>1?firstEnd:minutes(card.dataset.end))-5}:{min:(ss.length>1?memberStarts(card)[1]:minutes(card.dataset.start))+5,max:minutes(SLOT_TIMES['⑪'][1])};}
+ function removalPlan(card,edge,target){const ss=slots(card),starts=memberStarts(card);let keep=ss.length;while(edge==='end'&&keep>2&&minutes(target)<=starts[keep-1])keep--;return {expectedSlots:ss,removeSlots:ss.slice(keep)};}
+ function confirmRemoval(plan,target){return !plan.removeSlots.length||confirm('終了時刻を '+target+' に短縮し、'+plan.removeSlots.join('')+' の授業予定を取り消しますか？\n残りの '+plan.expectedSlots.slice(0,-plan.removeSlots.length).join('')+' は連結のままです。出欠・カルテ・宿題の記録は保持します。');}
  function unlock(card){if(activeResize===card)activeResize=null;card.classList.remove('is-resize-saving');if('_resizeDraggable' in card){card.draggable=card._resizeDraggable;delete card._resizeDraggable;}for(const control of card.querySelectorAll('.lesson-resize-handle'))control.disabled=false;}
  function addMobileEditor(card,options){
   if(!card.closest('#gridWrap'))return;
@@ -96,10 +99,11 @@
     e.preventDefault();if(activeResize)return;
     const edge=select.value,target=input.value,oldStart=card.dataset.start,oldEnd=card.dataset.end;
     if(target===(edge==='start'?oldStart:oldEnd)){dialog.close();return;}
+    const plan=removalPlan(card,edge,target);if(!confirmRemoval(plan,target))return;
     activeResize=card;for(const field of [select,input,submit,cancel])field.disabled=true;
     status.textContent='保存中…';
     try{
-     const saved=await post({sourceKey:card.dataset.sourceKey,edge,time:target,expectedStart:oldStart,expectedEnd:oldEnd,requestId:crypto.randomUUID?.()||String(Date.now())+'-resize'},options);
+     const saved=await post({sourceKey:card.dataset.sourceKey,edge,time:target,expectedStart:oldStart,expectedEnd:oldEnd,...plan,requestId:crypto.randomUUID?.()||String(Date.now())+'-resize'},options);
      card.dataset.start=saved.start||oldStart;card.dataset.end=saved.end||oldEnd;
      dialog.close();message(options,'授業の時刻を変更しました。');
      if(typeof options.reload==='function')await options.reload();else location.reload();
@@ -141,10 +145,11 @@
      card.classList.remove('is-resizing');
      const next=time(candidate),before=edge==='start'?oldStart:oldEnd;
      if(next===before){paint(card,oldStart,oldEnd);unlock(card);return;}
-     if(!confirm((edge==='start'?'開始':'終了')+'時刻を '+before+' → '+next+' に変更しますか？')){paint(card,oldStart,oldEnd);unlock(card);return;}
+     const plan=removalPlan(card,edge,next);
+     if(plan.removeSlots.length?!confirmRemoval(plan,next):!confirm((edge==='start'?'開始':'終了')+'時刻を '+before+' → '+next+' に変更しますか？')){paint(card,oldStart,oldEnd);unlock(card);return;}
      for(const control of card.querySelectorAll('.lesson-resize-handle'))control.disabled=true;card.classList.add('is-resize-saving');message(options,'授業時刻を保存しています…');
      try{
-      const saved=await post({sourceKey:card.dataset.sourceKey,edge,time:next,expectedStart:oldStart,expectedEnd:oldEnd,requestId:crypto.randomUUID?.()||String(Date.now())+'-resize'},options);
+      const saved=await post({sourceKey:card.dataset.sourceKey,edge,time:next,expectedStart:oldStart,expectedEnd:oldEnd,...plan,requestId:crypto.randomUUID?.()||String(Date.now())+'-resize'},options);
       card.dataset.start=saved.start||oldStart;card.dataset.end=saved.end||oldEnd;paint(card,card.dataset.start,card.dataset.end);
       message(options,(card.dataset.linkedId?'連結授業':'授業')+'の時刻を変更しました。');
       if(typeof options.reload==='function')await options.reload();else location.reload();

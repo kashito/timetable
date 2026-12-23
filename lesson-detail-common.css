@@ -109,7 +109,7 @@
 #teacherOpsModal .lesson-subject-tabs{margin:10px 12px;flex:none}
 @media(max-width:600px){.lesson-subject-tabs{padding:10px}.lesson-subject-tablist .ws-button,.lesson-subject-actions .ws-button{min-height:42px}.lesson-subject-head{gap:6px}}
 .lesson-subject-actions .lesson-subject-suggest{border-style:dashed;background:#f5f9fc}
-.group-reference-column .group-link-controls{grid-template-columns:minmax(0,1fr)}
+.group-reference-column .group-link-controls{grid-template-columns:minmax(0,1fr);min-width:0}.group-reference-column .group-link-controls .group-link-buttons{grid-template-columns:minmax(0,1fr);min-width:0}.group-reference-column .group-link-controls .group-link-buttons .ws-button{width:100%;min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
 .lesson-operation-overlay{box-sizing:border-box;position:fixed;inset:0;z-index:50001;display:flex;align-items:flex-end;justify-content:center;padding:18px 12px max(20px,env(safe-area-inset-bottom));background:#18334c22;cursor:wait}
 .lesson-operation-panel{box-sizing:border-box;width:min(420px,100%);padding:16px;border:1px solid #c5d7e4;border-radius:12px;background:#fff;color:#20354a;box-shadow:0 8px 30px #18334c25}
 .lesson-operation-label{display:block;width:100%;padding:10px;border:0;border-radius:7px;background:#e4eef6;color:#254b69;font:inherit;font-weight:800;text-align:center;cursor:wait}

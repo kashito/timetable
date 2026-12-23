@@ -4,13 +4,13 @@
 const running=new WeakMap();
 function begin(root,button,mode){
  if(running.has(root))return null;
- const loading=mode==='load',label=loading?'読み込み中…':'保存中…';
+ const loading=mode!=='save',label=mode==='delete'?'削除中…':loading?'読み込み中…':'保存中…';
  const original=button?{text:button.textContent,disabled:button.disabled}:null;
  const priorInert=root.inert,priorBusy=root.getAttribute('aria-busy');
  const overlay=document.createElement('div');overlay.className='lesson-operation-overlay';
  const panel=document.createElement('div');panel.className='lesson-operation-panel';
  const title=document.createElement('button');title.type='button';title.disabled=true;title.className='lesson-operation-label';title.textContent=label;
- const bar=document.createElement('progress');bar.max=100;bar.setAttribute('aria-label',loading?'読み込み状況':'保存進捗');
+ const bar=document.createElement('progress');bar.max=100;bar.setAttribute('aria-label',mode==='delete'?'削除状況':loading?'読み込み状況':'保存進捗');
  const detail=document.createElement('div');detail.className='lesson-operation-detail';detail.setAttribute('role','status');
  panel.append(title,bar,detail);overlay.append(panel);document.body.append(overlay);
  root.inert=true;root.setAttribute('aria-busy','true');

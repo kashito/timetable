@@ -573,6 +573,30 @@ class LessonCreationTests(unittest.TestCase):
         self.write('lesson_fixed.json',{key(item):{'fixed':True}});before=self.snapshot();code,j=self.post('lesson_resize_api.php',dict(sourceKey=source,edge='end',time='19:05',expectedStart='18:30',expectedEnd='19:10'));self.assertEqual(code,409);self.assertTrue(j['fixedConflict']);self.assertEqual(before,self.snapshot())
         code,j=self.post('lesson_resize_api.php',dict(sourceKey=source,edge='end',time='19:05',expectedStart='18:30',expectedEnd='19:10',overrideFixed=True));self.assertEqual(code,200,j)
 
+    def test_right_edge_shortens_three_linked_periods_to_two(self):
+        rows=[]
+        for slot in [3,4,5]:
+            r=dict(row(slot),日付='2027-01-04',教室='黄',_追加ID='resize-'+str(slot),_sourceKey='ADD:resize-'+str(slot));rows.append(r)
+        g={'id':'b'*24,'key':'GROUP:'+'b'*24,'sources':[r['_sourceKey'] for r in rows],'snapshot':rows,'active':True,'mealBreak':False}
+        self.write('added_lessons.json',rows);self.write('lesson_groups.json',{g['id']:g})
+        original={'slot':'④⑤⑥','memo':'合成カルテ','homework':'合成宿題','sourceRecords':{key(rows[2]):{'memo':'個別記録'}}}
+        self.write('lesson_records.json',{g['key']:original,key(rows[2]):{'memo':'個別記録'}})
+        self.write('class_state.json',{key(rows[2]):{'attendance':{'合成生徒':'出席'}}})
+        self.write('lesson_fixed.json',{key(rows[2]):{'fixed':True}})
+        payload=dict(sourceKey=rows[0]['_sourceKey'],edge='end',time='17:30',expectedStart='16:00',expectedEnd='18:20',expectedSlots=['④','⑤','⑥'],removeSlots=['⑥'])
+        before=self.snapshot()
+        code,j=self.post('lesson_resize_api.php',dict(payload,removeSlots=[]));self.assertEqual(code,409,j);self.assertEqual(before,self.snapshot())
+        code,j=self.post('lesson_resize_api.php',payload);self.assertEqual(code,409,j);self.assertTrue(j['fixedConflict']);self.assertEqual(before,self.snapshot())
+        code,j=self.post('lesson_resize_api.php',dict(payload,overrideFixed=True));self.assertEqual(code,200,j)
+        self.assertEqual((j['group']['slots'],j['start'],j['end']),('④⑤','16:00','17:30'))
+        self.assertEqual(self.read('lesson_groups.json')[g['id']]['sources'],g['sources'][:2])
+        self.assertTrue(self.read('edited_lessons.json')[rows[2]['_sourceKey']]['_deleted'])
+        self.assertEqual(self.read('added_lessons.json'),rows)
+        records=self.read('lesson_records.json');self.assertEqual(records[g['key']],dict(original,slot='④⑤'));self.assertEqual(records[key(rows[2])],{'memo':'個別記録'})
+        for name,digest in before.items():
+            if name not in ['edited_lessons.json','lesson_groups.json','lesson_records.json']:self.assertEqual(self.snapshot()[name],digest,name)
+        after=self.snapshot();code,j=self.post('lesson_resize_api.php',dict(payload,overrideFixed=True));self.assertEqual(code,200,j);self.assertTrue(j['replayed']);self.assertEqual(after,self.snapshot())
+
 
     def test_single_add_retry_is_idempotent_and_can_be_read_confirmed(self):
         request_id=secrets.token_hex(16);payload=dict(action='add',row=row(),requestId=request_id)

@@ -1065,13 +1065,15 @@ async function saveForm(){
 }
 
 async function deleteCurrentLesson(){
-  if(generatorParking)return;
+  if(generatorParking||LessonOperationProgress.busy($('modal')))return;
   const sourceKey=String($('fSourceKey').value||'').trim();
   if(!sourceKey) return;
 
   const row=getRowBySourceKey(sourceKey);
   const label=row ? `${row['日付']} ${row['時間番号']} ${row['クラス']}` : 'この授業';
   if(!confirm(`${label}を削除しますか？`)) return;
+  const operation=LessonOperationProgress.begin($('modal'),$('deleteLesson'),'delete');
+  if(!operation)return;
 
   const saved=generatorEditView?.source===sourceKey?generatorEditView:null;
   const position=saved?.position||window.GeneratorView?.capture(),display=saved?.display||captureGeneratorDisplay();
@@ -1080,6 +1082,7 @@ async function deleteCurrentLesson(){
   $('formMsg').textContent='削除中…';
 
   try{
+    await window.GeneratorExtras?.waitAuto?.();
     const response=await fetch('lesson_add_api.php',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
@@ -1101,6 +1104,7 @@ async function deleteCurrentLesson(){
   }catch(e){
     $('formMsg').textContent='削除失敗：'+(e.message||e);
   }finally{
+    operation.finish();
     $('deleteLesson').disabled=false;
     $('saveAdd').disabled=false;
   }

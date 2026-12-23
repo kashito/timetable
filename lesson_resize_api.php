@@ -38,6 +38,19 @@ if($currentTarget===$target&&$expectedOther===$currentOther){echo json_encode(['
 if($expectedStart!==$currentStart||$expectedEnd!==$currentEnd)staffFail('授業時刻が別の画面で変更されました。再読み込みしてください。',409);
 
 $boundaryIndex=$edge==='start'?0:count($members)-1;$boundary=$members[$boundaryIndex];
+$removed=[];
+if(isset($in['removeSlots'])&&$in['removeSlots']!==[]&&(!$group||($in['expectedSlots']??null)!==array_column($members,'時間番号')))staffFail('連結コマが変更されました。再読み込みしてください。',409);
+// A right-edge shortening can remove complete trailing periods while retaining a linked pair.
+if($group&&$edge==='end'&&$targetMinutes<$toMinutes($currentEnd)){
+ while($boundaryIndex>1&&$targetMinutes<=$toMinutes(groupRowTime($members[$boundaryIndex],'開始'))){
+  array_unshift($removed,$members[$boundaryIndex]);$boundaryIndex--;
+ }
+ if($removed){
+  if(($in['expectedSlots']??null)!==array_column($members,'時間番号')||($in['removeSlots']??null)!==array_column($removed,'時間番号'))staffFail('連結コマが変更されました。再読み込みして、外すコマを確認してください。',409);
+  $members=array_slice($members,0,$boundaryIndex+1);$boundary=$members[$boundaryIndex];
+ }
+}
+if(!empty($in['removeSlots'])&&$in['removeSlots']!==array_column($removed,'時間番号'))staffFail('外すコマが変更されました。再読み込みしてください。',409);
 $slotIndex=array_search($boundary['時間番号']??'',$slots,true);
 if($slotIndex===false)staffFail('授業の時間番号を確認できません。',409);
 $boundaryStart=$toMinutes(trim((string)($boundary['開始']??''))?:$starts[$slotIndex]);
@@ -47,7 +60,7 @@ if($edge==='start'&&($targetMinutes<$dayStart||$targetMinutes>$boundaryEnd-5))st
 if($edge==='end'&&($targetMinutes<$boundaryStart+5||$targetMinutes>$dayEnd))staffFail($format($boundaryStart+5).'〜'.$ends[count($ends)-1].' の範囲で終了時刻を変更してください。',400);
 
 $dir=__DIR__.'/data';$fixed=readJsonStrict($dir.'/lesson_fixed.json');
-if(empty($in['overrideFixed']))foreach($members as $row){$key=canonicalLessonKey(policyKey($row));if(!empty($fixed[$key]['fixed']))policyConflict('fixedConflict',($group?'連結した授業':'この授業').'は「確定」済みです。それでも時刻を変更しますか？');}
+if(empty($in['overrideFixed']))foreach(array_merge($members,$removed) as $row){$key=canonicalLessonKey(policyKey($row));if(!empty($fixed[$key]['fixed']))policyConflict('fixedConflict',($group?'連結した授業':'この授業').'は「確定」済みです。それでも時刻を変更しますか？');}
 
 $updated=$boundary;$updated[$edge==='start'?'開始':'終了']=$format($targetMinutes);$updated['_sourceKey']=$boundary['_sourceKey'];
 $isExtension=$edge==='start'?$targetMinutes<$boundaryStart:$targetMinutes>$boundaryEnd;
@@ -55,15 +68,22 @@ $replacement=[];
 if($isExtension){
  $extension=$updated;
  if($edge==='start')$extension['終了']=$format($boundaryStart);else $extension['開始']=$format($boundaryEnd);
- [$replacement]=placementBlockers([$extension],$all,array_column($members,'_sourceKey'),$in,'resize',false);
+ [$replacement]=placementBlockers([$extension],$all,array_column(array_merge($members,$removed),'_sourceKey'),$in,'resize',false);
 }
 $members[$boundaryIndex]=$updated;
 
 $edits=placementMarkRemoved(readJsonStrict($dir.'/edited_lessons.json'),$replacement);$saved=$updated;$saved['_編集日時']=date('c');$edits[$boundary['_sourceKey']]=$saved;
+foreach($removed as $row)$edits[$row['_sourceKey']]=array_replace($row,['_deleted'=>true,'_削除日時'=>date('c'),'_変更者'=>$actor['name']]);
 $changes=[$dir.'/edited_lessons.json'=>$edits];
 if($group){
  $groups=lessonGroups();$group['snapshot']=$members;
  $group['resizeHistory'][]=['at'=>date('c'),'by'=>$actor['name'],'edge'=>$edge,'from'=>$currentTarget,'to'=>$target,'source'=>$boundary['_sourceKey']];
+ if($removed){
+  $group['sources']=array_column($members,'_sourceKey');
+  $group['resizeHistory'][count($group['resizeHistory'])-1]['removed']=$removed;
+  $records=readJsonStrict($dir.'/lesson_records.json');
+  if(isset($records[$group['key']])){$records[$group['key']]['slot']=implode('',array_column($members,'時間番号'));$changes[$dir.'/lesson_records.json']=$records;}
+ }
  $groups[$group['id']]=$group;$changes[$dir.'/lesson_groups.json']=$groups;
 }
 if(!safeDataTransaction($changes))staffFail('授業時刻を保存できませんでした。変更前の状態を保護して停止しました。',500);

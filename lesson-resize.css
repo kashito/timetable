@@ -8,3 +8,5 @@
 .lesson-resizable.is-resizing{z-index:30!important;user-select:none!important;box-shadow:0 0 0 2px #087ea4,0 5px 14px #1234!important}
 .lesson-resizable.is-resizing .lesson-resize-time{display:block}
 @media (pointer:coarse){.lesson-resize-handle{width:20px!important;min-width:20px!important}.lesson-resize-handle::after{left:9px}}
+
+body[data-mode="teacher"] #schedule .teacher-generator-layout .event[data-key] .lesson-resize-handle{pointer-events:auto!important}
