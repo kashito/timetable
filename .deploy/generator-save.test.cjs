@@ -27,6 +27,7 @@ async function dialog(){
   applyEdits:()=>{},refreshChoices:()=>{},render:()=>{},load:async()=>{},
   Workspace:{iso:v=>v,api:async(url,payload)=>({record:{memo:payload.memo.trim()||'既存カルテ',homework:payload.homework.trim(),dueHomework:payload.dueHomework.trim()}})}});
  context.window=context;
+ context.LessonOperationProgress={busy:()=>false,begin:()=>({update(){},finish(){}})};
  vm.runInContext("const $=id=>document.getElementById(id);let generatorOpsLoaded=true,generatorClassState={},edits={},addedRows=[],current="+JSON.stringify(row)+",loaded=true,record={};\n"+handlers,context);
  context.Generator={eventKey:context.generatorEventKey,saveContext:()=>context.generatorSaveContext(),isCurrentSave:c=>context.generatorSaveIsCurrent(c),markSaved:(v,c)=>context.markGeneratorFieldsSaved(v,c)};
  context.GeneratorExtras={loaded:true,save:r=>context.saveRecord(r)};

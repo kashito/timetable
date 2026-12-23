@@ -30,7 +30,7 @@ function render(){window.RecordingTools?.repairGroup();const g=data.group;if($('
  const scRoot=$('scGroupContacts');scRoot.innerHTML='';delete scRoot._scInbox;if(g.active&&window.StaffContacts)StaffContacts.mount(scRoot,{keys:data.members.map(m=>m.key),beforeConfirm:()=>{if(dirty)throw Error('編集中のカルテや出欠を先に「まとめて保存」してから確定してください。');lock(true);},onConfirmed:async()=>{busy=false;await load();},onFinally:()=>lock(false)});
  requiredFields();
 }
-async function load(){if(busy||saving&&dirty)return false;if(dirty&&!confirm('未保存の変更を取り消して再読み込みしますか？'))return false;clearTimeout(autoTimer);autoTimer=0;lock(true);message('読み込み中…');try{await Workspace.refresh();data=await Workspace.api('lesson_group_api.php?action=detail&id='+encodeURIComponent(id||''));render();await files();message(data.group.active?'':'連結中の記録を履歴として表示しています。');return true;}catch(e){data=null;message(e.message,true);return false;}finally{lock(false);}}
+async function load(){if(busy||saving&&dirty)return false;if(dirty&&!confirm('未保存の変更を取り消して再読み込みしますか？'))return false;clearTimeout(autoTimer);autoTimer=0;const operation=LessonOperationProgress.busy(document.querySelector('main'))?null:LessonOperationProgress.begin(document.querySelector('main'),$('groupSave'),'load');lock(true);message('読み込み中…');try{await Workspace.refresh();data=await Workspace.api('lesson_group_api.php?action=detail&id='+encodeURIComponent(id||''));render();await files();message(data.group.active?'':'連結中の記録を履歴として表示しています。');return true;}catch(e){data=null;message(e.message,true);return false;}finally{operation?.finish();lock(false);}}
 function draft(){const attendance=Object.create(null),attendanceMinutes=Object.create(null);document.querySelectorAll('[data-group-attendance]').forEach(s=>{
  const minutes=AttendanceMinutes.read(s);
  if(s.value!==''&&(s.value!==s.dataset.initialValue||AttendanceMinutes.value(s)!==s.dataset.initialMinutes)){
@@ -40,19 +40,21 @@ function draft(){const attendance=Object.create(null),attendanceMinutes=Object.c
  });const ready=$('groupReady').value,publicNote=$('groupPublicNote').value,hasNote=publicNote!==$('groupPublicNote').dataset.initial,invitedStudents=LessonInvitations.selected($('groupInvitationPicker'));return {attendance,attendanceMinutes,ready,publicNote,hasNote,payload:{action:'save',id,version:data.version,memo:$('groupMemo').value,homework:$('groupHomework').value,dueHomework:$('groupDueHomework').value,homeworkTaskRefs:window.HomeworkItemEditor?.refs({next:$('groupHomework'),due:$('groupDueHomework')}),attendance,attendanceMinutes,invitedStudents,...(hasNote?{publicNote}:{}),...(ready?{ready:ready==='yes'}:{})}};}
 async function save(close=false){
  if(!data?.group.active||saving||busy)return false;
+ const operation=LessonOperationProgress.begin(document.querySelector('main'),$('groupSave'),'save');if(!operation)return false;
  clearTimeout(autoTimer);autoTimer=0;
- if(autoFlight&&!await autoFlight)return false;
- if(!data?.group.active||saving||busy)return false;
- let current;try{current=draft();}catch(e){message(e.message,true);return false;}
- saving=true;lock(true);message('保存中…');
  try{
+  if(autoFlight&&!await autoFlight)return false;
+  if(!data?.group.active||saving||busy)return false;
+  const current=draft();saving=true;lock(true);message('保存中…');operation.update(10,'保存の準備完了');
   if(!await SharedNotes.post(data.group.className,$('groupSharedMemo')))return false;
+  operation.update(35,'共有メモの保存完了');
   await Workspace.api('lesson_group_api.php',current.payload);
+  operation.update(90,'授業・出欠・カルテ・宿題の保存完了');
   dirty=false;message('連結した授業の内容を保存しました。');
-  if(close)GroupScheduleActions.returnToSchedule(data.group,GroupScheduleActions.origin(),'save');
+  if(close){operation.update(100,'保存完了');GroupScheduleActions.returnToSchedule(data.group,GroupScheduleActions.origin(),'save');}
   else {busy=false;if(!await load()){message('保存は完了しましたが、再読み込みに失敗しました。「再読み込み」で確認してください。',true);return false;}}
-  return true;
- }catch(e){message(e.message,true);return false;}finally{saving=false;lock(false);}
+  operation.update(100,'保存完了');return true;
+ }catch(e){message(e.message,true);return false;}finally{operation.finish();saving=false;lock(false);}
 }
 let autoFlight=null;
 function autoSave(){if(autoFlight)return autoFlight;if(saving){scheduleAuto();return Promise.resolve(false);}autoFlight=persistAuto().finally(()=>{autoFlight=null;});return autoFlight;}

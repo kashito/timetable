@@ -203,10 +203,16 @@ function mount(scope,anchor,key,mode){
    memo.value='未定';memo.dispatchEvent(new Event('input'));return;
   }
   const label=active;
+  const operationRoot=mode==='group'?scope.closest('main'):scope;
+  const operation=window.LessonOperationProgress?.begin(operationRoot,control,'save');
+  if(window.LessonOperationProgress&&!operation)return;
+  operation?.update(0,'科目タブを保存中');
   void save(label).then(ok=>{
+   if(ok&&!both)operation?.update(100,'保存完了');
+   operation?.finish();
    if(!both||!ok||!alive()||active!==label||fields(label).dirty||!control.isConnected)return;
    replay=true;try{control.click();}finally{replay=false;}
-  });
+  }).finally(()=>operation?.finish());
  }
  function fields(label){
   const values=state.drafts.get(label);

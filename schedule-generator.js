@@ -810,6 +810,7 @@ function updateGeneratorCreateOptions(reset=false,updateEnd=false){
   if(adding)$('saveAdd').textContent=n>1?`${n}コマを追加して連結`:'授業を追加';
 }
 async function populateModal(row,mode){
+  if(LessonOperationProgress.busy($('modal')))return;
   const session=++generatorModalSession;
   generatorSaveProgress=null; $('generatorVerifySave')?.remove();
   $('fMode').value=mode;
@@ -846,8 +847,9 @@ async function populateModal(row,mode){
     : `${row['日付']} ${row['時間番号']} 授業追加`;
   $('modal').classList.remove('hidden');$('modal').setAttribute('aria-hidden','false');
   const ops=$('generatorOps');ops.inert=mode==='edit';
+  const operation=LessonOperationProgress.begin($('modal'),$('saveAdd'),'load');
   try{await Promise.all([loadGeneratorOps(row),window.GeneratorExtras?GeneratorExtras.open(row,mode):Promise.resolve()]);}
-  finally{if(session===generatorModalSession){markGeneratorModalSnapshot();ops.inert=false;window.GeneratorExtras?.enableAuto?.();}}
+  finally{operation.finish();if(session===generatorModalSession){markGeneratorModalSnapshot();ops.inert=false;window.GeneratorExtras?.enableAuto?.();}}
 }
 function openAddModal(date,slot,room){
   populateModal(normalize({
@@ -887,7 +889,7 @@ function markGeneratorFieldsSaved(values,context){
   if(!generatorModalHasChanges()&&$('formMsg').textContent.startsWith('詳細に未保存の変更があります。'))$('formMsg').textContent='';
 }
 async function requestCloseModal(){
-  if(generatorParking)return;
+  if(generatorParking||LessonOperationProgress.busy($('modal')))return;
   await window.GeneratorExtras?.flushAuto?.();
   if(window.SharedNotes?.busy($('fTeacherSharedMemo'))){$('teacherSharedMemoMsg').textContent='共有メモを保存中です。完了後に閉じてください。';return;}
   if($('modal').classList.contains('hidden')) return;
@@ -959,8 +961,11 @@ function showGeneratorSaveVerification(progress){
  }catch(e){$('formMsg').textContent='保存状況の確認失敗：'+e.message;}finally{button.disabled=false;}};
 }
 async function saveForm(){
-  if($('saveAdd').disabled||generatorParking)return;
+  if($('saveAdd').disabled||generatorParking||LessonOperationProgress.busy($('modal')))return;
+  const operation=LessonOperationProgress.begin($('modal'),$('saveAdd'),'save');
+  try{
   await window.GeneratorExtras?.waitAuto?.();
+  operation.update(10,'保存の準備完了');
   const mode=$('fMode').value;
   const source=$('fSourceKey').value;
   if(mode==='edit'&&(!generatorOpsLoaded||(window.GeneratorExtras&&!GeneratorExtras.loaded))){$('formMsg').textContent='読込に失敗しています。詳細を開き直してください。';return;}
@@ -1022,7 +1027,8 @@ async function saveForm(){
     }
     progress.confirmed=true;progress.signature=signature;progress.row=j.row||row;progress.source=source||('ADD:'+j.row?.['_追加ID']);
 
-    if(j.group){forceCloseModal();LessonGroups.returnToGenerator(j.group);return;}
+    operation.update(40,'授業予定の保存完了');
+    if(j.group){operation.update(100,'保存完了');forceCloseModal();LessonGroups.returnToGenerator(j.group);return;}
     if(mode==='edit'){
       edits[source]=normalize(j.row||row);
     }else{
@@ -1040,10 +1046,13 @@ async function saveForm(){
       const attendanceSaved=await persistGeneratorAttendance({row:normalize(j.row||row)});
       if(!attendanceSaved){$('formMsg').textContent='授業予定は保存済みです。出欠・招待生徒の保存失敗：'+$('generatorAttendanceMsg').textContent;return;}
     }
+    operation.update(65,'出欠・招待生徒の保存完了');
     stage='共有メモ';
     if(mode==='edit'&&!await saveGeneratorTeacherMemo()){$('formMsg').textContent='授業予定は保存済みです。共有メモ：'+$('teacherSharedMemoMsg').textContent;return;}
+    operation.update(80,'共有メモの保存完了');
     stage='カルテ・宿題';
     if(window.GeneratorExtras && mode==='edit') await GeneratorExtras.save(j.row||row);
+    operation.update(100,'保存完了');
     forceCloseModal();
     if(mode==='add')window.HistoryWindow?.goTo(generatorDateToIso((j.row||row)['日付']));
   }catch(e){
@@ -1052,6 +1061,7 @@ async function saveForm(){
   }finally{
     $('saveAdd').disabled=false;
   }
+  }finally{operation.finish();}
 }
 
 async function deleteCurrentLesson(){

@@ -7,8 +7,9 @@ window.HomeworkProvenance={
   return [...new Set(sources.map(source=>{
    const teachers=Array.isArray(source.teachers)?source.teachers.filter(Boolean).join('・'):'';
    const assigned=day(source.assignedOn),lesson=day(source.lessonOn);
-   if(assigned)return '出題：'+[assigned,teachers].filter(Boolean).join('　');
-   return [teachers?'出題：'+teachers:'',lesson?'出題元の授業：'+lesson:''].filter(Boolean).join('　');
+   const originTeachers=Array.isArray(source.lessonTeachers)?source.lessonTeachers.filter(Boolean).join('・'):'';
+   const origin=lesson?'出題元の授業：'+[lesson,originTeachers||'担当講師未設定'].join('　'):'';
+   return [origin,assigned||teachers?'出題：'+[assigned,teachers].filter(Boolean).join('　'):''].filter(Boolean).join(' ／ ');
   }).filter(Boolean))];
  }
 };

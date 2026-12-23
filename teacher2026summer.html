@@ -289,7 +289,7 @@ body.compact-whole-schedule > .workspace-nav{position:sticky;top:0;z-index:40;bo
   body.compact-whole-schedule > .workspace-nav .nav-user{width:auto}
 }
 </style>
-<script defer src="lesson-placement.js?v=20261212-copy-conflict"></script><link rel="stylesheet" href="student-contacts.css?v=20260912-r24"><script defer src="student-contacts.js?v=20260912-r24"></script><link rel="stylesheet" href="presence.css?v=20260915-r45"><script defer src="presence.js?v=20260915-r45"></script><script defer src="staff-contacts.js?v=20260917-r55-ready"></script><script defer src="group-schedule-actions.js?v=20261221-linked-class"></script><link rel="stylesheet" href="whole-day-info.css?v=20261002-message-copy"><script defer src="whole-day-info.js?v=20260917-r55-ready"></script><link rel="stylesheet" href="homework-provenance.css?v=20261218"><script defer src="homework-provenance.js?v=20261218"></script><script defer src="day-homework-summary.js?v=20261218-assignment"></script><link rel="stylesheet" href="whole-time-header.css?v=20260921-scroll"><script defer src="whole-time-header.js?v=20260921-scroll"></script><link rel="stylesheet" href="lesson-detail-common.css?v=20261222-tab-classification"><script defer src="lesson-subject-tabs.js?v=20261223-manage"></script><script defer src="lesson-detail-layout.js?v=20261218-tab-content"></script><script defer src="single-lesson-teacher.js?v=20261119"></script><link rel="stylesheet" href="teacher-open-slots.css?v=20261212-slot-counts"><script defer src="teacher-open-slots.js?v=20261213-availability-groups"></script><script defer src="lesson-participant-count.js?v=20261120"></script><style>.schedule-change-note{margin:6px 0 10px;color:#526075;font-size:.8125rem;font-weight:400;line-height:1.5}</style>
+<script defer src="lesson-placement.js?v=20261212-copy-conflict"></script><link rel="stylesheet" href="student-contacts.css?v=20260912-r24"><script defer src="student-contacts.js?v=20260912-r24"></script><link rel="stylesheet" href="presence.css?v=20260915-r45"><script defer src="presence.js?v=20260915-r45"></script><script defer src="staff-contacts.js?v=20260917-r55-ready"></script><script defer src="group-schedule-actions.js?v=20261221-linked-class"></script><link rel="stylesheet" href="whole-day-info.css?v=20261002-message-copy"><script defer src="whole-day-info.js?v=20260917-r55-ready"></script><link rel="stylesheet" href="homework-provenance.css?v=20261218"><script defer src="homework-provenance.js?v=20261223-origin"></script><script defer src="day-homework-summary.js?v=20261218-assignment"></script><link rel="stylesheet" href="whole-time-header.css?v=20260921-scroll"><script defer src="whole-time-header.js?v=20260921-scroll"></script><link rel="stylesheet" href="lesson-detail-common.css?v=20261223-progress"><script src="lesson-operation-progress.js?v=20261223-progress"></script><script defer src="lesson-subject-tabs.js?v=20261223-progress"></script><script defer src="lesson-detail-layout.js?v=20261218-tab-content"></script><script defer src="single-lesson-teacher.js?v=20261119"></script><link rel="stylesheet" href="teacher-open-slots.css?v=20261212-slot-counts"><script defer src="teacher-open-slots.js?v=20261213-availability-groups"></script><script defer src="lesson-participant-count.js?v=20261120"></script><style>.schedule-change-note{margin:6px 0 10px;color:#526075;font-size:.8125rem;font-weight:400;line-height:1.5}</style>
 </head>
 <body data-mode="teacher" class="compact-whole-schedule">
 
@@ -585,6 +585,12 @@ async function applyReadyOnce(){
   }
 
   async function openOps(card){
+    const root=document.getElementById('schedule');
+    const operation=LessonOperationProgress.begin(root,null,'load');
+    if(!operation)return;
+    try{return await openOpsDetail(card);}finally{operation.finish();}
+  }
+  async function openOpsDetail(card){
     if(window.LessonGroups){try{await LessonGroups.ready;}catch(e){alert(e.message+'。再読み込みしてください。');return;}const group=LessonGroups.forKey(card.dataset.key);if(group){location.assign(LessonGroups.url(group.id));return;}}
     const savedPosition=window.HistoryWindow?.capture();
     const key=card.dataset.key;
@@ -919,20 +925,21 @@ async function applyReadyOnce(){
 
 let opsSaving=false;
 async function saveOpsAndClose(){
-      if(opsSaving)return false;opsSaving=true;
-      await autoSave.wait();
+      if(opsSaving||LessonOperationProgress.busy(modal))return false;opsSaving=true;
       const saveControls=[...modal.querySelectorAll('button,input,select,textarea')].map(control=>({control,disabled:control.disabled}));
+      const operation=LessonOperationProgress.begin(modal,modal.querySelector('#opsSave'),'save');
       saveControls.forEach(({control})=>control.disabled=true);
       const msg=modal.querySelector('#opsMsg');
       const confirmBox=document.getElementById('opsSaveConfirm');
       if(confirmBox) confirmBox.classList.add('hidden');
       try{
+        await autoSave.wait();operation.update(10,'保存の準備完了');
         if(detailLoadFailed)throw new Error('読込に失敗した項目があります。詳細を開き直してください。');
         if(msg) msg.textContent='保存中…';
         const attendance={};
         modal.querySelectorAll('.attSel').forEach(x=>{ if(x.value&&x.value!=='---'&&!(x.dataset.autoExempt==='true'&&x.value==='免除')) attendance[x.dataset.name]=x.value; });
         const attendanceMinutes=AttendanceMinutes.collect(modal.querySelectorAll('.attSel'),attendance);
-        await teacherAssignment.save();
+        await teacherAssignment.save();operation.update(25,'担当の保存完了');
         const saveKey=modal.dataset.currentKey||key;
         await SharedClassState.save(saveKey,{
           publicNote:modal.querySelector('#publicNote')?.value||'',
@@ -942,8 +949,10 @@ async function saveOpsAndClose(){
           attendanceTouched:true,
           invitedStudents:LessonInvitations.selected(modal)
         });
+        operation.update(50,'出欠・生徒連絡の保存完了');
         // 講師共有メモも通常の保存ボタンで保存する
         await saveClassMemo(modal.dataset.currentClass||cls, modal.querySelector('#teacherMemo')?.value||'');
+        operation.update(70,'共有メモの保存完了');
         // この日・このコマ固有のカルテを別データとして保存する
         if(!lessonRecord._loadFailed) await saveLessonRecord({
           eventKey:saveKey,
@@ -957,6 +966,7 @@ async function saveOpsAndClose(){
           room:modal.querySelector('#roomChangeSelect')?.value||cardRoom,
           subject:cardSubject
         });
+        operation.update(90,'カルテ・宿題の保存完了');
         if(msg) msg.textContent='保存しました。';
         try{
           if(teacherAssignment.changed){await SharedClassState.loadAll();await WholeSchedule.reload();}
@@ -964,6 +974,7 @@ async function saveOpsAndClose(){
           else if(typeof applyReady==='function') await applyReady();
           if(typeof applyCommentIndicators==='function') await applyCommentIndicators();
         }catch(uiError){ console.warn('保存後の画面更新に失敗',uiError); }
+        operation.update(100,'保存完了');
         stopOpsAutosave();modal.classList.add('hidden');
         modal.setAttribute('aria-hidden','true');window.HistoryWindow?.restore(savedPosition);
         return true;
@@ -971,7 +982,7 @@ async function saveOpsAndClose(){
         if(msg) msg.textContent='保存に失敗しました：'+(saveError.message||saveError);
         return false;
       }finally{
-        opsSaving=false;saveControls.forEach(({control,disabled})=>{if(control.isConnected)control.disabled=disabled;});
+        operation.finish();opsSaving=false;saveControls.forEach(({control,disabled})=>{if(control.isConnected)control.disabled=disabled;});
       }
     }
 
@@ -1022,6 +1033,7 @@ async function saveOpsAndClose(){
     function stopOpsAutosave(){autoSave.stop();unwatch();modal.removeEventListener('compositionend',composition);window.removeEventListener('beforeunload',unload);}
     modal._stopOpsAutosave=stopOpsAutosave;
     async function requestOpsClose(){
+      if(opsSaving||LessonOperationProgress.busy(modal))return;
       if(SharedNotes.busy(memoInput)){memoMsg.textContent='共有メモを保存中です。完了後に閉じてください。';return;}
       if(!detailLoadFailed)await autoSave.flush();
       if(!hasChanges()){hideOpsWithoutSave();return;}

@@ -92,7 +92,10 @@ function homeworkSharedAssignments($withDetails=true,$includePostponed=false,$wi
     if(!isset($items[$canonical]))$items[$canonical]=['id'=>$ref['id'],'canonicalId'=>$canonical,'text'=>$ref['text'],'seriesId'=>$sid,'className'=>$r['クラス'],'assignedDate'=>$date,'kind'=>$kind,'dueDate'=>$ref['dueDate']??'','dueTime'=>$ref['dueTime']??'','dueAt'=>homeworkDueAt($ref['dueDate']??'',$ref['dueTime']??''),'targetDate'=>$dueDate,'targetKeys'=>array_map('policyKey',$targets),'sourceKeys'=>[],'aliases'=>[]];
     if(!$withDetails)$items[$canonical]['assignedBy']=homeworkMergeAssignedBy($items[$canonical]['assignedBy']??[],homeworkAssignedBy($ref));
     if($withProvenance||!$withDetails){
-     $source=['teachers'=>homeworkAssignedBy($ref),'assignedOn'=>$ref['assignedOn']??'','lessonOn'=>$date];
+     $lessonTeachers=[];
+     if(!empty($record['teacher']))$lessonTeachers[]=(string)$record['teacher'];
+     elseif(!empty($r['担当講師']))$lessonTeachers[]=(string)$r['担当講師'];
+     $source=['teachers'=>homeworkAssignedBy($ref),'assignedOn'=>$ref['assignedOn']??'','lessonOn'=>$date,'lessonTeachers'=>$lessonTeachers];
      $items[$canonical]['assignmentSources'][]=$source;
     }
     $items[$canonical]['aliases']=array_merge($items[$canonical]['aliases'],[$ref['id']],$ref['aliases']??[]);$items[$canonical]['sourceKeys'][]=policyKey($r);
