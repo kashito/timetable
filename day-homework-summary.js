@@ -11,7 +11,7 @@ function entries(date){
  const cards=[...host.querySelectorAll(`[data-date="${CSS.escape(date)}"][data-key]`)].filter(card=>card.matches('.event,.lesson'));
  const classes=new Set(cards.map(cardClass)), classFilter=document.getElementById('classFilter'), selectedClass=classFilter?.value||'';
  const availableClasses=new Set(Array.from(classFilter?.options||[],option=>option.value).filter(Boolean));
- const constrained=['teacherFilter','roomFilter','typeFilter','subjectFilter','generatorRoomFilter','generatorStudentFilter'].some(filter);
+ const constrained=!!window.WholeSchedule?.selectedStudent?.()||['teacherFilter','roomFilter','typeFilter','subjectFilter','generatorRoomFilter','generatorStudentFilter'].some(filter);
  return (records[date]||[]).filter(item=>(!selectedClass||selectedClass===item.className)&&(classes.has(item.className)||item.explicit&&!constrained&&availableClasses.has(item.className)))
   .map(item=>({cls:item.className||'クラス未設定',line:item.text,time:item.dueTime,sources:window.HomeworkProvenance?.labels(item.assignmentSources)||[]}));
 }

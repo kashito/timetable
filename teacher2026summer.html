@@ -289,7 +289,7 @@ body.compact-whole-schedule > .workspace-nav{position:sticky;top:0;z-index:40;bo
   body.compact-whole-schedule > .workspace-nav .nav-user{width:auto}
 }
 </style>
-<script defer src="lesson-placement.js?v=20261212-copy-conflict"></script><link rel="stylesheet" href="student-contacts.css?v=20260912-r24"><script defer src="student-contacts.js?v=20260912-r24"></script><link rel="stylesheet" href="presence.css?v=20260915-r45"><script defer src="presence.js?v=20260915-r45"></script><script defer src="staff-contacts.js?v=20260917-r55-ready"></script><script defer src="group-schedule-actions.js?v=20261221-linked-class"></script><link rel="stylesheet" href="whole-day-info.css?v=20261002-message-copy"><script defer src="whole-day-info.js?v=20260917-r55-ready"></script><link rel="stylesheet" href="homework-provenance.css?v=20261218"><script defer src="homework-provenance.js?v=20261223-origin"></script><script defer src="day-homework-summary.js?v=20261218-assignment"></script><link rel="stylesheet" href="whole-time-header.css?v=20260921-scroll"><script defer src="whole-time-header.js?v=20260921-scroll"></script><link rel="stylesheet" href="lesson-detail-common.css?v=20261223-resize-delete"><script src="lesson-operation-progress.js?v=20261223-resize-delete"></script><script defer src="lesson-subject-tabs.js?v=20261223-progress"></script><script defer src="lesson-detail-layout.js?v=20261218-tab-content"></script><script defer src="single-lesson-teacher.js?v=20261119"></script><link rel="stylesheet" href="teacher-open-slots.css?v=20261212-slot-counts"><script defer src="teacher-open-slots.js?v=20261213-availability-groups"></script><script defer src="lesson-participant-count.js?v=20261120"></script><style>.schedule-change-note{margin:6px 0 10px;color:#526075;font-size:.8125rem;font-weight:400;line-height:1.5}</style>
+<script defer src="lesson-placement.js?v=20261212-copy-conflict"></script><link rel="stylesheet" href="student-contacts.css?v=20260912-r24"><script defer src="student-contacts.js?v=20260912-r24"></script><link rel="stylesheet" href="presence.css?v=20260915-r45"><script defer src="presence.js?v=20260915-r45"></script><script defer src="staff-contacts.js?v=20260917-r55-ready"></script><script defer src="group-schedule-actions.js?v=20261221-linked-class"></script><link rel="stylesheet" href="whole-day-info.css?v=20261002-message-copy"><script defer src="whole-day-info.js?v=20260917-r55-ready"></script><link rel="stylesheet" href="homework-provenance.css?v=20261218"><script defer src="homework-provenance.js?v=20261223-origin"></script><script defer src="day-homework-summary.js?v=20261223-student-filter"></script><link rel="stylesheet" href="whole-time-header.css?v=20260921-scroll"><script defer src="whole-time-header.js?v=20260921-scroll"></script><link rel="stylesheet" href="lesson-detail-common.css?v=20261223-resize-delete"><script src="lesson-operation-progress.js?v=20261223-resize-delete"></script><script defer src="lesson-subject-tabs.js?v=20261223-progress"></script><script defer src="lesson-detail-layout.js?v=20261218-tab-content"></script><script defer src="single-lesson-teacher.js?v=20261119"></script><link rel="stylesheet" href="teacher-open-slots.css?v=20261212-slot-counts"><script defer src="teacher-open-slots.js?v=20261213-availability-groups"></script><script defer src="lesson-participant-count.js?v=20261120"></script><style>.schedule-change-note{margin:6px 0 10px;color:#526075;font-size:.8125rem;font-weight:400;line-height:1.5}</style>
 </head>
 <body data-mode="teacher" class="compact-whole-schedule">
 
@@ -304,6 +304,7 @@ body.compact-whole-schedule > .workspace-nav{position:sticky;top:0;z-index:40;bo
   <section class="controls panel">
   <div class="control"><label>表示</label><select id="viewSelect"><option value="all">時間割表示</option><option value="list">一覧表示</option></select></div>
   <div class="control"><label>クラス</label><select id="classFilter"><option value="">すべて</option></select></div>
+  <div class="control" id="wholeStudentFilterControl" data-admin hidden><label for="wholeStudentFilter">生徒名</label><select id="wholeStudentFilter" disabled><option value="">すべての生徒</option></select><small id="wholeStudentFilterStatus" role="status"></small></div>
   <div class="control"><label>担当講師</label><select id="teacherFilter"><option value="">すべて</option></select></div>
   <div class="control"><label>教室</label><select id="roomFilter"><option value="">すべて</option></select></div>
   <div class="control"><label>種別</label><select id="typeFilter"><option value="">すべて</option></select></div>
@@ -319,7 +320,7 @@ body.compact-whole-schedule > .workspace-nav{position:sticky;top:0;z-index:40;bo
 <div id="modal" class="modal hidden" aria-hidden="true"><div class="modal-card"><button id="modalClose" class="modal-close">×</button><div id="modalBody"></div></div></div>
 <script src="teacher-ng-guard.js?v=20260910-r1"></script>
 <script src="school-holidays.js?v=20261208-quiet-schedule"></script>
-<script src="lesson-resize.js?v=20261223-resize-delete"></script><script src="timetable-app.js?v=20261120-participant-count" onerror="document.getElementById('statusBar').textContent='時間割の表示用ファイルを読み込めません。更新ZIPの timetable-app.js をアップロードしてから、Ctrl＋F5で再読み込みしてください。'"></script>
+<script src="lesson-resize.js?v=20261223-resize-delete"></script><script src="timetable-app.js?v=20261223-student-filter" onerror="document.getElementById('statusBar').textContent='時間割の表示用ファイルを読み込めません。更新ZIPの timetable-app.js をアップロードしてから、Ctrl＋F5で再読み込みしてください。'"></script>
 
 
 
@@ -1140,7 +1141,7 @@ async function saveOpsAndClose(){
   });
 
   // 絞り込み・表示切替後も「過去日非表示」を維持
-  ['classFilter','teacherFilter','roomFilter','typeFilter','subjectFilter','viewSelect'].forEach(id=>{
+  ['classFilter','teacherFilter','roomFilter','typeFilter','subjectFilter','wholeStudentFilter','viewSelect'].forEach(id=>{
     const el=document.getElementById(id);
     if(el) el.addEventListener('change',reapplyTeacherUiAfterRender);
   });

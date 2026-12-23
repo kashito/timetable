@@ -103,8 +103,33 @@ function typeClass(t){return t==='補習'?'support':t==='演習'?'exercise':t===
 function uniq(key){return [...new Set(rows.flatMap(r=>key==='subjects'?r.subjects:[r[key]]).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'ja'))}
 function fillSelect(id,vals){const el=$(id);if(!el)return;const cur=el.value;el.innerHTML='<option value="">すべて</option>'+vals.map(v=>`<option>${esc(v)}</option>`).join('');if(vals.includes(cur))el.value=cur}
 function refreshFilters(){fillSelect('classFilter',uniq('cls'));fillSelect('teacherFilter',uniq('teacher'));fillSelect('roomFilter',uniq('room'));fillSelect('typeFilter',mode==='student'?['授業','補習']:uniq('type'));if(mode==='teacher')fillSelect('subjectFilter',uniq('subjects'))}
+let studentFilterStates=null,studentFilterLoading=false,studentFilterRefreshPending=false;
+function selectedWholeStudent(){return StaffAuth.user?.role==='admin'&&!StaffAuth.user.mustChange&&studentFilterStates?$('wholeStudentFilter')?.value||'':'';}
+function matchesWholeStudent(r,name){
+  if(!name)return true;
+  if(Workspace.hiddenAt(name,r.date))return false;
+  const key=[r.date,r.slot,r.cls,r.teacher,r.type,r.subjects.join('+')].join('|'),state=studentFilterStates[key]||{};
+  if(Array.isArray(state.invitedStudents)&&state.invitedStudents.includes(name))return true;
+  return Workspace.roster(r.cls,r.date).some(member=>member['生徒名']===name)&&!Workspace.exempt(name,r.cls,r.date,state);
+}
+async function refreshWholeStudentFilter(refreshMembers=false){
+  const select=$('wholeStudentFilter'),panel=$('wholeStudentFilterControl'),status=$('wholeStudentFilterStatus');
+  if(!select||StaffAuth.user?.role!=='admin'||StaffAuth.user.mustChange)return;
+  if(studentFilterLoading){studentFilterRefreshPending=true;return;}
+  const previous=selectedWholeStudent();
+  studentFilterLoading=true;panel.hidden=false;select.disabled=true;status.textContent='読み込み中…';
+  try{
+    const [members,attendance]=await Promise.all([refreshMembers?Workspace.refresh():Workspace.ready,Workspace.api('state_api.php')]);
+    if(!Array.isArray(members.students)||!attendance.state||typeof attendance.state!=='object')throw Error('生徒情報を取得できません');
+    if(StaffAuth.user?.role!=='admin')return;
+    studentFilterStates=attendance.state;
+    const names=[...new Set(Workspace.students.map(r=>r['生徒名']).filter(n=>n&&!Workspace.withdrawnStudent(n)&&!Workspace.hiddenStudent(n)))].sort((a,b)=>a.localeCompare(b,'ja'));
+    fillSelect('wholeStudentFilter',names);select.options[0].textContent='すべての生徒';select.disabled=false;status.textContent='';
+  }catch(e){studentFilterStates=null;select.value='';status.textContent='生徒情報を読み込めません。再読み込みしてください。';}
+  finally{studentFilterLoading=false;if(previous||selectedWholeStudent())render();if(studentFilterRefreshPending){studentFilterRefreshPending=false;void refreshWholeStudentFilter(true);}}
+}
 function currentFilters(){return {cls:$('classFilter')?.value||'',teacher:$('teacherFilter')?.value||'',room:$('roomFilter')?.value||'',type:$('typeFilter')?.value||'',subject:$('subjectFilter')?.value||''}}
-function filterMatch(r){const f=currentFilters();return (!f.cls||r.cls===f.cls)&&(!f.teacher||r.teacher===f.teacher)&&(!f.room||r.room===f.room)&&(!f.type||displayType(r)===f.type)&&(!f.subject||r.subjects.includes(f.subject))}
+function filterMatch(r){const f=currentFilters();return (!f.cls||r.cls===f.cls)&&(!f.teacher||r.teacher===f.teacher)&&(!f.room||r.room===f.room)&&(!f.type||displayType(r)===f.type)&&(!f.subject||r.subjects.includes(f.subject))&&matchesWholeStudent(r,selectedWholeStudent())}
 function visibleRows(){return rows.filter(r=>r.dayType||filterMatch(r))}
 function weekdays(d){return ['日','月','火','水','木','金','土'][new Date(d+'T00:00:00').getDay()]}
 const TEACHER_ROOMS=['','青','黄','白','ガラス','PC','自宅可','__OTHER__'];
@@ -396,7 +421,7 @@ async function showDetail(key){
 }
 function bindEvents(root=document){root.querySelectorAll('[data-key]').forEach(e=>e.onclick=ev=>{if(ev.target.closest('[data-lesson-action]')||teacherDragJustFinished)return;showDetail(e.dataset.key)})}
 function publicMessageKeys(date,cls){return [...new Set(rows.filter(r=>!r.dayType&&r.date===date&&r.cls===cls).map(r=>[r.date,r.slot,r.cls,r.teacher,r.type,r.subjects.join('+')].join('|')))];}
-window.WholeSchedule={reload:()=>load(),publicMessageKeys};
+window.WholeSchedule={reload:()=>load(),publicMessageKeys,selectedStudent:selectedWholeStudent};
 async function load(){try{
   const dataPromise=(async()=>{try{const response=await fetch('data_api.php?v='+Date.now(),{cache:'no-store'});const data=await response.json();if(response.ok&&data.ok&&data.initialized&&Array.isArray(data.schedule))return data.schedule;}catch(e){}return null;})();
   const [serverRows,notes]=await Promise.all([dataPromise,loadDailyNotes(),window.LessonGroups?.ready,window.LessonFixed?.ready,window.SchoolHolidays?.load()]);
@@ -414,6 +439,13 @@ window.addEventListener('scroll',()=>{
  if(!progressiveCalendar||calendarFrame)return;
  calendarFrame=requestAnimationFrame(()=>{calendarFrame=0;const more=$('wholeMoreDays');if(more&&!more.hidden&&window.scrollY>0&&more.getBoundingClientRect().top<innerHeight+400)showMoreCalendarDays();});
 },{passive:true});
-['classFilter','teacherFilter','roomFilter','typeFilter','subjectFilter','viewSelect'].forEach(id=>{const el=$(id);if(el)el.addEventListener('change',render)});$('clearFilters').onclick=()=>{['classFilter','teacherFilter','roomFilter','typeFilter','subjectFilter'].forEach(id=>{const el=$(id);if(el)el.value=''});render()};$('modalClose').onclick=()=>{$('modal').classList.add('hidden')};$('modal').onclick=e=>{if(e.target===$('modal'))$('modal').classList.add('hidden')};load();
+['classFilter','teacherFilter','roomFilter','typeFilter','subjectFilter','wholeStudentFilter','viewSelect'].forEach(id=>{const el=$(id);if(el)el.addEventListener('change',render)});$('clearFilters').onclick=()=>{['classFilter','teacherFilter','roomFilter','typeFilter','subjectFilter','wholeStudentFilter'].forEach(id=>{const el=$(id);if(el)el.value=''});render()};$('modalClose').onclick=()=>{$('modal').classList.add('hidden')};$('modal').onclick=e=>{if(e.target===$('modal'))$('modal').classList.add('hidden')};load();
+
+if($('wholeStudentFilter')){
+  StaffAuth.ready.then(()=>refreshWholeStudentFilter()).catch(()=>{});
+  document.addEventListener('roster-updated',()=>refreshWholeStudentFilter(true));
+  document.addEventListener('lesson-state-changed',()=>{if(selectedWholeStudent())refreshWholeStudentFilter(true);});
+  window.addEventListener('focus',()=>{if(StaffAuth.user?.role==='admin')refreshWholeStudentFilter(true);});
+}
 
 document.addEventListener('history-window-change',()=>{if(typeof render==='function')render();});

@@ -151,7 +151,7 @@ class September22FeatureTests(unittest.TestCase):
         self.assertIn('async function copyPublicMessageToToday(cls,text,button)', page)
         self.assertIn("SharedClassState.save(key,{publicNote:text})", page)
         self.assertIn('window.WholeSchedule?.publicMessageKeys(today,cls)', page)
-        self.assertIn('window.WholeSchedule={reload:()=>load(),publicMessageKeys}', app)
+        self.assertIn('window.WholeSchedule={reload:()=>load(),publicMessageKeys,selectedStudent:selectedWholeStudent}', app)
         self.assertIn("if(date<today)", page)
         self.assertIn('whole-day-public-message-copy', css)
 
