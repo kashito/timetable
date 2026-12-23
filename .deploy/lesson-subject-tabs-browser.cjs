@@ -14,15 +14,18 @@ const {boundary}=require('./homework-detail-browser.cjs');
     await page.clock.setFixedTime(new Date('2026-10-07T03:00:00Z'));
     await boundary(context,{linked:mode==='group'});
     await context.route('**/lesson_karte_classification_api.php*',r=>r.fulfill({json:{ok:true,rows:[]}}));
-    const notes=new Map(),calls=[];
+    const notes=new Map(),calls=[],archived=new Set(),renamed=new Set();
     const entry=x=>notes.get(x)||{revision:'',memo:'',message:''};
     await context.route('**/lesson_subject_api.php*',async r=>{
       const request=r.request(),url=new URL(request.url());
-      if(request.method()==='GET'){return r.fulfill({json:{ok:true,subjects:[...notes.keys()],suggestions:['理科','数学'],entry:entry(url.searchParams.get('subject')),history:url.searchParams.get('subject')==='理科'?[{date:'2026-10-06',slot:'①',memo:'前回は電流',message:'テスト用の連絡'}]:[]}});}
+      if(request.method()==='GET'){return r.fulfill({json:{ok:true,subjects:[...notes.keys()].filter(x=>!archived.has(x)),suggestions:['理科','数学'].filter(x=>!archived.has(x)&&!renamed.has(x)),archived:[...archived],unavailable:[...archived,...renamed],entry:entry(url.searchParams.get('subject')),history:url.searchParams.get('subject')==='理科'?[{date:'2026-10-06',slot:'①',memo:'前回は電流',message:'テスト用の連絡'}]:[]}});}
       const p=request.postDataJSON();calls.push(p);
       if(p.action==='add')notes.set(p.subject,{memo:'',message:'',revision:'add'+calls.length});
       if(p.action==='save'){assert.equal(p.revision,entry(p.subject).revision);notes.set(p.subject,{memo:p.memo,message:p.message,revision:'saved'+calls.length});}
       if(p.action==='merge'){assert.equal(p.revision,entry(p.subject).revision);assert.equal(p.sourceRevision,entry(p.source).revision);notes.set(p.subject,{memo:entry(p.subject).memo+'\n'+entry(p.source).memo,message:entry(p.source).message,revision:'merged'});notes.delete(p.source);}
+      if(p.action==='rename'){assert.equal(p.confirmed,true);notes.set(p.newLabel,entry(p.subject));notes.delete(p.subject);renamed.add(p.subject);}
+      if(p.action==='delete'){assert.equal(p.confirmed,true);archived.add(p.subject);}
+      if(p.action==='restore'){assert.equal(p.confirmed,true);archived.delete(p.subject);}
       return r.fulfill({json:{ok:true,entry:entry(p.subject)}});
     });
     const linkedId='a'.repeat(24),url=mode==='group'?'lesson_group.html?id='+linkedId:mode==='generator'?'schedule_generator.php':(mode==='whole'?'teacher2026summer.html':'teacher2026summer_vertical.html')+'?teacher='+encodeURIComponent('検証講師');
@@ -80,12 +83,18 @@ const {boundary}=require('./homework-detail-browser.cjs');
     await page.waitForFunction(()=>document.querySelector('[data-subject-field=memo]')?.value==='今回の数学\n今回の理科');
     assert.equal(await tab('理科').count(),0);
     assert.equal(await msg.inputValue(),'理科の先生へ');
+    await press(button('タブ名を編集'));await tabs.getByLabel('新しいタブ名').fill('応用数学');await press(button('名前を保存'));
+    await tabs.getByText('タブ名を変更しました。',{exact:true}).waitFor();await tab('応用数学').waitFor();assert.equal(await tab('数学').count(),0);
+    assert.equal(await memo.inputValue(),'今回の数学\n今回の理科');
+    await press(button('タブを削除'));await tabs.getByText('タブを削除しました。',{exact:true}).waitFor();assert.equal(await tab('応用数学').count(),0);
+    await press(button('削除済みタブ'));await press(button('再表示'));await tabs.getByText('タブを再表示しました。',{exact:true}).waitFor();
+    assert.equal(await memo.inputValue(),'今回の数学\n今回の理科');
     assert.equal(await tabs.evaluate(e=>e.scrollWidth>e.clientWidth+1),false);
     await press(tab('共通'));assert.equal(await common.isVisible(),true);
     assert.equal(await common.inputValue(),commonText);
     assert.deepEqual(await sections(),commonCards);
     if(mode==='group')assert(calls.every(p=>p.key==='GROUP:'+linkedId));
-    assert.deepEqual(calls.map(p=>p.action),['add','save','add','save','merge']);
+    assert.deepEqual(calls.map(p=>p.action),['add','save','add','save','merge','rename','delete','restore']);
     assert.deepEqual(errors,[]);
     console.log(mode,mobile?'mobile':'desktop','passed');
    }finally{await context.close();}

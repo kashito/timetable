@@ -15,7 +15,7 @@ function mount(scope,anchor,key,mode){
  if(!scope||!anchor||!key)return;
  let old=mounts.get(scope);
  if(old?.key===key&&old.shell.isConnected&&!old.shell.hidden)return;
- const state=sessions.get(key)||{drafts:new Map(),subjects:[],suggestions:[],active:'',loaded:false};
+ const state=sessions.get(key)||{drafts:new Map(),subjects:[],suggestions:[],archived:[],unavailable:[],active:'',loaded:false};
  sessions.set(key,state);
  const shell=node('section','','lesson-subject-tabs');shell.setAttribute('aria-label','授業内の科目タブ');
  const head=node('div','','lesson-subject-head'),list=node('div','','lesson-subject-tablist');
@@ -224,15 +224,15 @@ function mount(scope,anchor,key,mode){
   if(full)say('科目タブを読み込み中…');
   try{
    const data=await api(key,null,subject);
-   if(!alive()||loadId!==seq)return;
-   state.loaded=true;state.subjects=data.subjects||[];state.suggestions=data.suggestions||[];
+   if(!alive()||loadId!==seq)return false;
+   state.loaded=true;state.subjects=data.subjects||[];state.suggestions=data.suggestions||[];state.archived=data.archived||[];state.unavailable=data.unavailable||[];
    if(subject)accepts(subject,data);
    if(active&&!state.subjects.includes(active)&&!state.drafts.get(active)?.dirty)active=state.active='';
-   say('');render();if(dialog.open&&subject===active)renderHistory();
+   say('');render();if(dialog.open&&subject===active)renderHistory();return true;
   }catch(e){
    if(!alive()||loadId!==seq)return;
    say(e.message,true);render();
-   status.append(' ',button('再読み込み',()=>load(active,true)));
+   status.append(' ',button('再読み込み',()=>load(active,true)));return false;
   }
  }
  function choose(label){
@@ -244,7 +244,7 @@ function mount(scope,anchor,key,mode){
   if(formMode==='add'){
    const names=state.suggestions.filter(x=>!state.subjects.includes(x));
    const row=node('div','','lesson-subject-actions');
-   for(const label of [...new Set([...names,'英語','数学','国語','理科','社会'])].filter(x=>!state.subjects.includes(x)).slice(0,10)){
+   for(const label of [...new Set([...names,'英語','数学','国語','理科','社会'])].filter(x=>!state.subjects.includes(x)&&!state.unavailable.includes(x)).slice(0,10)){
     row.append(button(label,()=>add(label)));
    }
    const field=node('input');field.type='text';field.maxLength=30;field.placeholder='科目・テーマ名';field.setAttribute('aria-label','科目・テーマ名');
@@ -258,6 +258,16 @@ function mount(scope,anchor,key,mode){
    for(const other of state.subjects.filter(x=>x!==active))select.append(new Option(other,other));
    form.append(node('p','「'+active+'」をどのタブにまとめますか？','lesson-subject-status'),select,
     button('内容を確認して合併',()=>merge(select.value)),button('キャンセル',()=>{formMode='';render();}));
+  }
+  if(formMode==='rename'){
+   const field=node('input');field.type='text';field.maxLength=30;field.value=active;field.setAttribute('aria-label','新しいタブ名');
+   const rename=()=>manageTab('rename',active,field.value.trim());
+   field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();rename();}};
+   form.append(node('p','このクラスの全授業でタブ名を変更します。','lesson-subject-status'),field,button('名前を保存',rename),button('キャンセル',()=>{formMode='';render();}));
+  }
+  if(formMode==='archive'){
+   form.append(node('p','削除したタブの記録は、再表示すると確認できます。','lesson-subject-status'));
+   for(const label of state.archived){const row=node('div','','lesson-subject-actions');row.append(node('span',label),button('再表示',()=>manageTab('restore',label)));form.append(row);}
   }
  }
  function render(){
@@ -280,6 +290,10 @@ function mount(scope,anchor,key,mode){
     const shortcut=button(name+'を開く',()=>add(name));shortcut.classList.add('lesson-subject-suggest');actions.append(shortcut);
    }
    if(state.subjects.length>1){const mergeButton=button('タブを合併',()=>{if(working)return;formMode=formMode==='merge'?'':'merge';renderForm();form.querySelector('select')?.focus();});mergeButton.disabled=!active;actions.append(mergeButton);}
+   if(window.StaffAuth?.user?.role==='admin'){
+    if(active){actions.append(button('タブ名を編集',()=>{if(working)return;formMode=formMode==='rename'?'':'rename';renderForm();form.querySelector('input')?.select();}),button('タブを削除',()=>manageTab('delete',active)));}
+    if(state.archived.length)actions.append(button('削除済みタブ',()=>{if(working)return;formMode=formMode==='archive'?'':'archive';renderForm();}));
+   }
   }
   renderForm();
   scope.classList.toggle('subject-tab-open',!!active);publishTab();
@@ -295,6 +309,25 @@ function mount(scope,anchor,key,mode){
   try{
    const data=await api(key,{action:'add',subject:label});state.subjects.push(label);state.drafts.set(label,{...data.entry,dirty:false});
    if(alive())choose(label);
+  }catch(e){if(alive())say(e.message,true);}
+  finally{working=false;}
+ }
+ async function manageTab(action,label,newLabel=''){
+  if(working||!label)return;
+  if(pendingDrafts()){say('未保存の科目の記録を先に保存してください。',true);return;}
+  if(action==='rename'&&(!newLabel||newLabel===label)){say('変更する新しい名前を入力してください。',true);return;}
+  if(action==='delete'&&!confirm('「'+label+'」をこのクラスの全授業から非表示にしますか？\n既存の記録は保存され、削除済みタブから再表示できます。'))return;
+  if(action==='rename'&&!confirm('このクラスの全授業の「'+label+'」を「'+newLabel+'」に変更しますか？'))return;
+  working=true;say('タブの設定を保存中…');
+  try{
+   await api(key,{action,subject:label,newLabel,confirmed:true});
+   state.drafts.delete(label);state.active=active=action==='rename'?newLabel:action==='restore'?label:'';formMode='';
+   for(const session of sessions.values()){session.loaded=false;}
+   if(alive()){
+    const loaded=await load(active,true);await loadKarte();
+    scope.dispatchEvent(new CustomEvent('lesson-subject-settings-changed',{bubbles:true,detail:{key}}));
+    if(loaded)say(action==='delete'?'タブを削除しました。':action==='restore'?'タブを再表示しました。':'タブ名を変更しました。');
+   }
   }catch(e){if(alive())say(e.message,true);}
   finally{working=false;}
  }

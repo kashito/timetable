@@ -61,12 +61,60 @@ function subjectRevision($item){return $item?hash('sha256',json_encode($item,JSO
 function subjectEntry($item){
  return $item?array_intersect_key($item,array_flip(['label','memo','message','by','updatedAt']))+['revision'=>subjectRevision($item)]:['memo'=>'','message'=>'','revision'=>''];
 }
+function subjectClassManagement($action,$label,$in,$class,$all,$actor){
+ staffRequire(true);
+ require_once __DIR__.'/lesson_links.php';
+ if($label==='共通'||($in['confirmed']??null)!==true)staffFail('対象のタブを確認してください。',400);
+ $name=lessonSubjectClassName($class);$dir=__DIR__.'/data';$file=$dir.'/lesson_records_subjects.php';
+ $settingsAll=readJsonStrict(lessonSubjectSettingsFile());$settings=lessonSubjectSettings($name,$settingsAll);
+ $karte=lessonSubjectKarteMap();$notes=readJsonStrict($dir.'/shared_notes.php',['notes'=>[]]);
+ $homework=readJsonStrict($dir.'/lesson_records_homework_subjects.php');
+ $same=fn($entry)=>lessonSubjectClassName($entry['className']??'')===$name;
+ $labels=array_merge(array_values($settings['renamed']),array_keys($settings['restored']));
+ foreach($all as $lesson)if($same($lesson))foreach($lesson['subjects']??[] as $item)$labels[]=$item['label']??'';
+ foreach($karte as $item)if($same($item))$labels[]=$item['subject']??'';
+ foreach($notes['notes']??[] as $item)if($same($item))$labels[]=$item['subjectTab']??'';
+ foreach($homework as $item)if($same($item))$labels=array_merge($labels,array_values($item['assignments']??[]));
+ $changes=[];
+ if($action==='restore'){
+  if(!isset($settings['archived'][$label]))staffFail('削除済みのタブがありません。',409);
+  unset($settings['archived'][$label]);
+  $settings['restored'][$label]=true;
+ }else{
+  if(lessonSubjectHidden($label,$settings)||!in_array($label,$labels,true))staffFail('タブが更新されています。再読み込みしてください。',409);
+  if($action==='delete'){
+   $settings['archived'][$label]=['by'=>$actor['name'],'at'=>date('c')];
+  }else{
+   $target=subjectLabel($in['newLabel']??'');
+   if($target===''||$target==='共通'||$target===$label)staffFail('新しいタブ名を確認してください。',400);
+   if(in_array($target,$labels,true)||lessonSubjectHidden($target,$settings))staffFail('同じ名前のタブが存在します。別の名前を指定してください。',409);
+   foreach($all as &$lesson)if($same($lesson)&&isset($lesson['subjects'][subjectId($label)])){
+    $item=$lesson['subjects'][subjectId($label)];unset($lesson['subjects'][subjectId($label)]);
+    $item['label']=$target;$item['rev']=bin2hex(random_bytes(8));$lesson['subjects'][subjectId($target)]=$item;
+   }unset($lesson);
+   foreach($karte as &$item)if($same($item)&&($item['subject']??'')===$label)$item['subject']=$target;unset($item);
+   if(isset($notes['notes']))foreach($notes['notes'] as &$item)if($same($item)&&($item['subjectTab']??'')===$label)$item['subjectTab']=$target;unset($item);
+   foreach($homework as &$item)if($same($item))foreach($item['assignments']??[] as $id=>$value)if($value===$label)$item['assignments'][$id]=$target;unset($item);
+   foreach($settings['renamed'] as &$value)if($value===$label)$value=$target;unset($value);
+   unset($settings['restored'][$label]);$settings['renamed'][$label]=$target;
+   $changes=[$file=>$all,$dir.'/lesson_records_karte_classification.php'=>$karte,$dir.'/shared_notes.php'=>$notes,$dir.'/lesson_records_homework_subjects.php'=>$homework];
+  }
+ }
+ foreach($settingsAll as $id=>$entry)if($same($entry))unset($settingsAll[$id]);
+ $settingsAll[hash('sha256',$name)]=['className'=>$name]+$settings;
+ $changes[lessonSubjectSettingsFile()]=$settingsAll;
+ if(!safeDataTransaction($changes))staffFail('タブの設定を保存できませんでした。',500);
+ echo json_encode(['ok'=>true,'archived'=>array_keys($settings['archived'])],JSON_UNESCAPED_UNICODE);exit;
+}
 $label=subjectLabel($in['subject']??'');
 if(isset($in['subject'])&&$label==='')staffFail('科目名を入力してください（30文字程度まで）。',400);
 $id=subjectId($label);
+$settings=lessonSubjectSettings($class);
 if($method==='POST'){
  if($label==='')staffFail('科目名を確認してください。',400);
  $action=$in['action']??'save';$current=$items[$id]??[];
+ if(in_array($action,['rename','delete','restore'],true))subjectClassManagement($action,$label,$in,$class,$all,$actor);
+ if($label==='共通'||lessonSubjectHidden($label,$settings))staffFail('このタブは変更済みです。詳細を開き直してください。',409);
  if($action==='add'){
   if($current){echo json_encode(['ok'=>true,'entry'=>subjectEntry($current)],JSON_UNESCAPED_UNICODE);exit;}
   $memo='';$message='';
@@ -74,7 +122,7 @@ if($method==='POST'){
   if(!is_string($in['revision']??null)||!hash_equals(subjectRevision($current),$in['revision']))staffFail('別の画面でこの科目が更新されました。下書きを残したまま最新の内容を確認してください。',409);
   if($action==='merge'){
    $sourceLabel=subjectLabel($in['source']??'');$sourceId=subjectId($sourceLabel);
-   if($sourceLabel===''||$sourceId===$id||!$current||!isset($items[$sourceId])||($in['confirmed']??null)!==true)staffFail('合併元と合併先のタブを確認してください。',400);
+   if($sourceLabel===''||lessonSubjectHidden($sourceLabel,$settings)||$sourceId===$id||!$current||!isset($items[$sourceId])||($in['confirmed']??null)!==true)staffFail('合併元と合併先のタブを確認してください。',400);
    $source=$items[$sourceId];
    if(!is_string($in['sourceRevision']??null)||!hash_equals(subjectRevision($source),$in['sourceRevision']))staffFail('合併元のタブが更新されました。最新の内容を確認してください。',409);
    $combine=function($left,$right)use($label,$sourceLabel){
@@ -101,7 +149,7 @@ if($method==='POST'){
  echo json_encode(['ok'=>true,'entry'=>subjectEntry($item)],JSON_UNESCAPED_UNICODE);exit;
 }
 $suggested=[];$history=[];$seenHistory=[];
-$addLabel=function($name)use(&$suggested){if(($name=subjectLabel($name))!=='')$suggested[subjectId($name)]=$name;};
+$addLabel=function($name)use(&$suggested,$settings){if(($name=subjectLabel($name))!==''&&!lessonSubjectHidden($name,$settings))$suggested[subjectId($name)]=$name;};
 foreach(preg_split('/[,、，+]/u',(string)($row['科目']??''))?:[] as $name)$addLabel($name);
 foreach($all as $recordScope=>$previous){
  if($recordScope===$scope)continue;
@@ -135,6 +183,7 @@ if($label!==''){
   if(!$classesEqual($name)||$oldDate===''||$oldDate>=$date)continue;
   $classified=lessonSubjectKarteLabel((string)$recordKey,$record,$karteMap);
   $names=$classified!==''?[$classified]:preg_split('/[,、，+]/u',trim((string)($record['subject']??'')));
+  $names=array_map(fn($name)=>$settings['renamed'][$name]??$name,$names);
   if($names!==[$label])continue;
   $stamp=$oldDate.'|'.($record['slot']??'').'|'.hash('sha256',$record['memo']);
   if(isset($seenHistory[$stamp]))continue;$seenHistory[$stamp]=true;
@@ -146,5 +195,6 @@ foreach($items as $item)$addLabel($item['label']??'');
 $classification=lessonSubjectClassificationContext($key);
 foreach($classification['subjects'] as $name)$addLabel($name);
 echo json_encode(['ok'=>true,'subjects'=>$classification['subjects'],
+ 'archived'=>array_keys($settings['archived']),'unavailable'=>array_values(array_unique(array_merge(array_keys($settings['archived']),array_keys($settings['renamed'])))),
  'suggestions'=>array_values(array_slice($suggested,0,45)), 'entry'=>subjectEntry($items[$id]??[]),
  'history'=>array_slice($history,0,10)],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);

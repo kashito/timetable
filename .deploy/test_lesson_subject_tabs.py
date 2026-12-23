@@ -27,6 +27,10 @@ class LessonSubjectTabsTests(unittest.TestCase):
         self.other={**self.today, '_追加ID':'c', 'クラス':'別のクラス'}
         self.write('added_lessons.json',[self.first,self.today,self.other])
         self.write('lesson_records_subjects.php',{})
+        self.write('lesson_records_subject_settings.php',{})
+        self.write('lesson_records_karte_classification.php',{})
+        self.write('lesson_records_homework_subjects.php',{})
+        self.write('shared_notes.php',{'notes':{}})
         self.url_api='lesson_subject_api.php'
 
     def get(self,row,subject=None,client=None):
@@ -108,3 +112,38 @@ class LessonSubjectTabsTests(unittest.TestCase):
         self.assertEqual(self.api('missing','理科',action='add')[0],404)
         self.assertEqual(self.api(self.today,'改\n行',action='add')[0],400)
         self.assertEqual(self.request(self.url_api,{'key':fixture.key(self.today),'subject':'理科','action':'add'},self.teacher)[0],403)
+
+    def test_classwide_rename_delete_restore_preserves_records_and_other_classes(self):
+        for row,text in [(self.first,'過去'),(self.today,'現在'),(self.other,'別クラス')]:
+            self.assertEqual(self.api(row,'理科',memo=text,message='連絡'+text,revision='')[0],200)
+        class_name=self.today['クラス'];other_name=self.other['クラス'];old_key=fixture.key(self.first)
+        self.write('lesson_records.json',{old_key:{'className':class_name,'date':'2026-09-25','memo':'元カルテ','subject':'理科'}})
+        self.write('lesson_records_karte_classification.php',{'record':{'className':class_name,'subject':'理科'},'other':{'className':other_name,'subject':'理科'}})
+        self.write('shared_notes.php',{'notes':{'note':{'className':class_name,'subjectTab':'理科','text':'共有連絡'},'other':{'className':other_name,'subjectTab':'理科','text':'別クラス連絡'}}})
+        self.write('lesson_records_homework_subjects.php',{'class':{'className':class_name,'assignments':{'task1':'理科'}},'other':{'className':other_name,'assignments':{'task2':'理科'}}})
+        def manage(action,label,new=''):
+            return self.post(self.url_api,dict(key=fixture.key(self.today),subject=label,action=action,newLabel=new,confirmed=True))
+        before=self.snapshot()
+        self.assertEqual(self.api(self.today,'理科',action='delete',confirmed=True)[0],403)
+        self.assertEqual(before,self.snapshot())
+        self.assertEqual(manage('rename','理科','共通')[0],400)
+        self.assertEqual(manage('rename','理科','科学')[0],200)
+        for row,text in [(self.first,'過去'),(self.today,'現在')]:
+            j=self.get(row,'科学')[1];self.assertEqual(j['entry']['memo'],text);self.assertEqual(j['entry']['message'],'連絡'+text);self.assertNotIn('理科',j['subjects'])
+        self.assertEqual(self.get(self.other,'理科')[1]['entry']['memo'],'別クラス')
+        self.assertEqual(self.api(self.today,'理科',action='add')[0],409)
+        def read(name):return json.loads((self.root/'data'/name).read_text(encoding='utf-8').split('\n',1)[1])
+        self.assertEqual(read('lesson_records_karte_classification.php')['record']['subject'],'科学')
+        self.assertEqual(read('shared_notes.php')['notes']['note']['subjectTab'],'科学')
+        self.assertEqual(read('lesson_records_homework_subjects.php')['class']['assignments']['task1'],'科学')
+        self.assertEqual(read('shared_notes.php')['notes']['other']['subjectTab'],'理科')
+        self.assertEqual(self.snapshot()['lesson_records.json'],before['lesson_records.json'])
+        preserved=self.snapshot()['lesson_records_subjects.php']
+        self.assertEqual(manage('delete','科学')[0],200)
+        for row in [self.first,self.today]:
+            j=self.get(row)[1];self.assertNotIn('科学',j['subjects']);self.assertIn('科学',j['archived'])
+        self.assertEqual(self.api(self.today,'科学',action='add')[0],409)
+        self.assertEqual(self.snapshot()['lesson_records_subjects.php'],preserved)
+        self.assertEqual(manage('restore','科学')[0],200)
+        self.assertEqual(self.get(self.first,'科学')[1]['entry']['memo'],'過去')
+        self.assertEqual(self.get(self.today,'科学')[1]['entry']['memo'],'現在')

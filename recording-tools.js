@@ -60,6 +60,9 @@ document.addEventListener('lesson-subject-changed',e=>{
   const paint=homeworkTabViews.get(box);if(paint)paint();
  }
 });
+document.addEventListener('lesson-subject-settings-changed',e=>{
+ for(const root of e.target.querySelectorAll('[data-recording-context]'))context(root.dataset.recordingContext,root,true);
+});
 function previousHomework(box,j,key,current){
  const wasOpen=box.dataset.loadedKey===key&&box.querySelector('.recording-homework-postponed')?.open;
  const items=Array.isArray(j.items)?j.items:[];

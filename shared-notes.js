@@ -57,5 +57,6 @@ const protect=()=>document.querySelectorAll('[data-shared-readonly]').forEach(e=
 const protectStart=()=>{protect();new MutationObserver(protect).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled']});};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',protectStart);else protectStart();
 document.addEventListener('lesson-subject-changed',e=>{e.target.querySelectorAll('#teacherMemo,#groupSharedMemo,#fTeacherSharedMemo').forEach(input=>{const c=contexts.get(input);if(c)draw(c);});});
+document.addEventListener('lesson-subject-settings-changed',e=>{e.target.querySelectorAll('#teacherMemo,#groupSharedMemo,#fTeacherSharedMemo').forEach(input=>{const c=contexts.get(input);if(c)refresh(c);});});
 window.SharedNotes={mount,post,hasNotes:cls=>!!counts[Workspace.className(cls)],busy:input=>{const c=contexts.get(input);return !!(c?.pending||c?.toggling);}};StaffAuth.ready.then(j=>{if(j.user)request('shared_notes_api.php?summary=1').then(j=>{counts=j.counts;}).catch(()=>{});});
 })();
