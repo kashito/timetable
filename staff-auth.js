@@ -32,7 +32,7 @@
     const keepLabel='既存の予定を残して続行する';
     const fallback=()=>confirm(message+'\n'+(allowKeep?keepLabel:buttonLabel)+'？')?(allowKeep?'keep':'replace'):null;
     if(!document.body||typeof HTMLDialogElement==='undefined')return Promise.resolve(fallback());
-    const box=document.createElement('dialog');box.setAttribute('aria-label',dialogLabel);box.className='ws-dialog';
+    const box=document.createElement('dialog');box.setAttribute('aria-label',dialogLabel);box.className='ws-dialog';box.dataset.staffConflictConfirmation='';
     box.style.cssText='max-width:min(34rem,calc(100vw - 2rem));max-height:85vh;overflow:auto';
     const detail=document.createElement('p');detail.style.whiteSpace='pre-wrap';detail.textContent=message;
     const button=(label,className)=>{const b=document.createElement('button');b.type='button';b.className=className;b.textContent=label;return b;};

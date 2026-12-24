@@ -34,7 +34,40 @@ const {boundary}=require('./homework-detail-browser.cjs');
     await press(dialog.getByRole('button',{name:'既存の予定を残して続行する'}));
     assert.equal(await operation,200);assert.equal(writes.length,5);
     assert.equal(writes[4].keepPlacement,'keep-fixture');assert.equal(writes[4].replacePlacement,undefined);assert.deepEqual(reports,[]);
-    console.log((mobile?'Mobile':'Desktop')+' generator: named blocker, safe default, cancel and explicit replacement confirmed');
+
+    const date='2026-12-26',first={日付:date,時間番号:'②',クラス:'1年S',担当講師:'検証講師',種別:'授業',教室:'青',開始:'14:20',終了:'15:00',_sourceKey:'ADD:year1'};
+    const second={...first,時間番号:'③',クラス:'2年S',開始:'15:10',終了:'15:50',_sourceKey:'ADD:year2'};
+    const schedule=[first,second],saves=[];
+    await c.route('**/data_api.php*',r=>r.fulfill({json:{ok:true,initialized:true,schedule,students:[]}}));
+    await c.route('**/lesson_group_api.php?action=index*',r=>r.fulfill({json:{ok:true,groups:[]}}));
+    await c.route('**/lesson_add_api.php',r=>{
+     const payload=r.request().postDataJSON();saves.push(payload);
+     if(!payload.keepPlacement)return r.fulfill({status:409,json:{ok:false,placementConflict:true,replacementToken,overlapToken:'keep-fixture',error:'2年S 15:10〜15:50 と重なります。'}});
+     assert.equal(payload.keepPlacement,'keep-fixture');assert.equal(payload.replacePlacement,undefined);
+     schedule[0]={...payload.row,_sourceKey:first._sourceKey};
+     return r.fulfill({json:{ok:true,row:schedule[0]}});
+    });
+    await p.clock.setFixedTime(new Date('2026-12-26T03:00:00Z'));
+    await p.goto('https://test.local/schedule_generator.php?date='+date);
+    await p.waitForFunction(()=>window.Generator?.rows().some(r=>r._sourceKey==='ADD:year1'));
+    await p.evaluate(()=>Generator.open(Generator.rows().find(r=>r._sourceKey==='ADD:year1')));
+    await p.locator('#fEnd').evaluate(e=>{e.closest('details').open=true;});
+    await p.locator('#fEnd').fill('15:25');
+    const save=p.locator('#saveAdd'),overlay=p.locator('.lesson-operation-overlay');
+    await press(save);await dialog.waitFor();
+    assert.equal(await overlay.locator('progress').evaluate(e=>e.value),10);
+    assert.equal(await p.locator('#modal').evaluate(e=>e.inert),true);
+    await press(dialog.getByRole('button',{name:'キャンセル'}));await overlay.waitFor({state:'detached'});
+    assert.equal(saves.length,1);assert.equal(await p.locator('#fEnd').inputValue(),'15:25');
+    assert.deepEqual(schedule,[first,second]);assert.equal(await save.isEnabled(),true);
+    if(!mobile){await press(save);await dialog.waitFor();await p.keyboard.press('Escape');await overlay.waitFor({state:'detached'});}
+    await press(save);await dialog.waitFor();
+    const keep=dialog.getByRole('button',{name:'既存の予定を残して続行する'});
+    if(mobile)await keep.tap();else{await keep.focus();await p.keyboard.press('Enter');}
+    await p.locator('#modal').waitFor({state:'hidden'});await overlay.waitFor({state:'detached'});
+    assert.equal(saves.length,mobile?3:4);assert.equal(schedule[0].終了,'15:25');assert.deepEqual(schedule[1],second);
+    assert.deepEqual(reports,[]);
+    console.log((mobile?'Mobile':'Desktop')+' generator: overlap confirmation and real save at 10% completed with both schedules intact');
    }finally{await c.close();}
   }
  }finally{await browser.close();}

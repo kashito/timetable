@@ -14,7 +14,11 @@ function begin(root,button,mode){
  const detail=document.createElement('div');detail.className='lesson-operation-detail';detail.setAttribute('role','status');
  panel.append(title,bar,detail);overlay.append(panel);document.body.append(overlay);
  root.inert=true;root.setAttribute('aria-busy','true');
- const intercept=event=>{if(overlay.contains(event.target))return;event.preventDefault();event.stopImmediatePropagation();};
+ const intercept=event=>{
+  // A save may be waiting for the response from this modal before it can continue.
+  if(overlay.contains(event.target)||event.target.closest?.('dialog[data-staff-conflict-confirmation]:modal'))return;
+  event.preventDefault();event.stopImmediatePropagation();
+ };
  for(const type of ['keydown','click','pointerdown','submit'])document.addEventListener(type,intercept,true);
  if(button){button.disabled=true;button.textContent=label;}
  let finished=false;

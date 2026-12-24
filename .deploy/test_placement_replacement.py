@@ -136,6 +136,26 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(self.read('class_state.json')[f.key(destination)]['attendance'],{'検証':'出席'})
         self.assertEqual(self.read('lesson_move_archive.json'),{})
 
+    def test_december_overlap_can_keep_both_lessons(self):
+        date='2026-12-26'
+        first=dict(f.row(1),日付=date,クラス='1年S',_追加ID='year1')
+        second=dict(f.row(2),日付=date,クラス='2年S',_追加ID='year2')
+        self.write('added_lessons.json',[first,second])
+        records={f.key(first):{'memo':'1年のカルテ'},f.key(second):{'memo':'2年のカルテ'}}
+        self.write('lesson_records.json',records)
+        before=self.snapshot()
+        payload=dict(action='update',sourceKey='ADD:year1',row=dict(first,終了='15:25'))
+        code,conflict=self.post('lesson_add_api.php',payload)
+        self.assertEqual(code,409,conflict)
+        self.assertIn('2年S',conflict['error'])
+        self.assertEqual(self.snapshot(),before)
+        code,saved=self.post('lesson_add_api.php',dict(payload,keepPlacement=conflict['overlapToken']))
+        self.assertEqual(code,200,saved)
+        self.assertEqual((saved['row']['開始'],saved['row']['終了']),('14:20','15:25'))
+        self.assertNotIn('ADD:year2',self.read('edited_lessons.json'))
+        self.assertEqual(self.read('added_lessons.json'),[first,second])
+        self.assertEqual(self.read('lesson_records.json'),records)
+
     def test_resize_checks_only_extension_and_requires_fresh_confirmation(self):
         origin={**f.row(),'_追加ID':'origin'}
         shared={**origin,'_追加ID':'shared','クラス':'元から同席','開始':'18:30','終了':'19:10'}
