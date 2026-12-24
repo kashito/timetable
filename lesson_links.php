@@ -8,30 +8,69 @@ function lessonBySource($source){
   if(is_array($row)&&empty($row['_deleted'])&&function_exists('policyKey')){$rooms=readJsonStrict($dir.'/room_overrides.json');$key=canonicalLessonKey(policyKey($row));if(isset($rooms[$key]['room']))$row['教室']=$rooms[$key]['room'];}
   return is_array($row)&&empty($row['_deleted'])?$row:null;
 }
-function safeDataTransaction($changes){
+// Diagnostics contain only fixed stage names and data-file basenames, never
+// server paths or lesson/learner contents. The optional output preserves the
+// boolean contract used by existing callers.
+function safeDataTransactionFileName($file){
+  $name=basename($file);return preg_match('/^[A-Za-z0-9_.-]{1,120}$/D',$name)?$name:'data-file';
+}
+function safeDataTransactionFailureMessage($failure){
+  $stages=['encode'=>'保存内容の変換','backup'=>'バックアップ作成','read_original'=>'元ファイルの読み込み','prepare'=>'一時ファイルの作成','commit'=>'ファイルの差し替え'];
+  $state=$failure['recovery']??'unverified';
+  if($state==='not_started')$message='移動前の記録を変更せずに停止しました。';
+  elseif($state==='verified')$message='移動前の記録に戻ったことを確認して停止しました。';
+  else $message='一部の記録を移動前の状態に戻せたか確認できません。再試行せず、管理者がバックアップと記録を確認してください。';
+  $detail='保存段階: '.($stages[$failure['stage']??'']??'不明').' / 対象: '.safeDataTransactionFileName($failure['file']??'data-file');
+  if($state==='unverified'&&!empty($failure['recoveryFiles']))$detail.=' / 復旧確認: '.implode(', ',array_map('safeDataTransactionFileName',$failure['recoveryFiles']));
+  return $message.'（'.$detail.'）';
+}
+function safeDataTransaction($changes,&$failure=null){
+  $failure=null;
   studentNgBeforeWrite($changes);
   $prepared=[];$original=[];
   $cleanup=function()use(&$prepared){foreach($prepared as $p)if(is_file($p))@unlink($p);};
+  $fail=function($stage,$file,$recovery='not_started',$recoveryFiles=[])use(&$failure,$cleanup){
+    $cleanup();
+    $failure=['stage'=>$stage,'file'=>safeDataTransactionFileName($file),'recovery'=>$recovery,'recoveryFiles'=>array_map('safeDataTransactionFileName',$recoveryFiles)];
+    error_log('timetable transaction failure: '.json_encode($failure,JSON_UNESCAPED_UNICODE));
+    return false;
+  };
   // Validate every original before creating any temporary files.
   foreach($changes as $file=>$value)if(is_file($file))readJsonStrict($file);
   foreach($changes as $file=>$value){
-    if(is_file($file))readJsonStrict($file);
+    $original[$file]=is_file($file)?@file_get_contents($file):null;
+    if($original[$file]===false)return $fail('read_original',$file);
+  }
+  foreach($changes as $file=>$value){
     $json=json_encode($value,JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT);if($json!==false&&substr($file,-4)==='.php')$json="<?php exit; ?>\n".$json;
-    if($json===false||!safeDataBackup($file)){$cleanup();return false;}
-    $original[$file]=is_file($file)?file_get_contents($file):null;
-    if($original[$file]===false){$cleanup();return false;}
+    if($json===false)return $fail('encode',$file);
+    if(!safeDataBackup($file))return $fail('backup',$file);
     $tmp=$file.'.tmp.'.bin2hex(random_bytes(8));
-    if(@file_put_contents($tmp,$json,LOCK_EX)!==strlen($json)){foreach($prepared as $p)@unlink($p);@unlink($tmp);return false;}
+    if(@file_put_contents($tmp,$json,LOCK_EX)!==strlen($json)){@unlink($tmp);return $fail('prepare',$file);}
     $prepared[$file]=$tmp;
   }
   $done=[];
   foreach($prepared as $file=>$tmp){
     if(!@rename($tmp,$file)){
-      foreach($done as $prior){
-        if($original[$prior]!==null){$restore=$prior.'.restore.'.bin2hex(random_bytes(8));if(@file_put_contents($restore,$original[$prior],LOCK_EX)!==false)@rename($restore,$prior);}
+      foreach(array_reverse($done) as $prior){
+        if($original[$prior]!==null){
+          $restore=$prior.'.restore.'.bin2hex(random_bytes(8));
+          if(@file_put_contents($restore,$original[$prior],LOCK_EX)===strlen($original[$prior])){
+            // If replacement fails, retain this complete recovery copy as
+            // well as the ordinary backup. Partial copies are not usable.
+            @rename($restore,$prior);
+          }elseif(is_file($restore))@unlink($restore);
+        }
         else @unlink($prior); // Only files created by this failed transaction.
       }
-      foreach($prepared as $p)if(is_file($p))@unlink($p);return false;
+      // A failed rollback must never be reported as a protected original.
+      // Verify every destination, including those not yet replaced.
+      $unverified=[];
+      foreach($original as $prior=>$raw){
+        clearstatcache(true,$prior);
+        if($raw===null?(file_exists($prior)||is_link($prior)):@file_get_contents($prior)!==$raw)$unverified[]=$prior;
+      }
+      return $fail('commit',$file,$unverified?'unverified':'verified',$unverified);
     }
     @chmod($file,0664);$done[]=$file;
   }

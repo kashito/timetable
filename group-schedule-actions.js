@@ -81,12 +81,15 @@ async function edit(group){
  const d=dialog('授業を変更'),body=d.querySelector('[data-body]'),msg=d.querySelector('[data-message]'),save=d.querySelector('[data-save]');let busy=false,resolve;const done=new Promise(r=>resolve=r),close=value=>{if(!busy){active=false;d.close();resolve(value);}};
  d.querySelector('[data-cancel]').onclick=()=>close(false);d.oncancel=e=>{e.preventDefault();close(false);};d.showModal();
  try{const sourceKey=group.sources[0],input={sourceKey,date:group.date,slot:group.slots[0],room:group.room},plan=await Workspace.api('lesson_group_move_api.php?'+new URLSearchParams(input));
-  const rooms=[...new Set(['','青','黄','白','PC','ガラス','緑','自宅可','自由','その他',group.room])];
+  const currentRoom=String(group.room??''),rooms=[...new Set(['','青','黄','白','PC','ガラス','緑','自宅可','自由','その他',currentRoom])];
+  let customRoomValue='__CUSTOM__';while(rooms.includes(customRoomValue))customRoomValue+='_';
   const payrollValues=[...new Set(plan.rows.map(r=>String(r['給与区分']||'')))],payrollCurrent=payrollValues.length===1?(payrollValues[0]||'名前から判定'):'混在（コマごとに異なります）';
   const payrollField=`<label>給与区分<select name="payrollCategory" aria-describedby="groupPayrollScope"><option value="__KEEP__">変更しない（現在：${esc(payrollCurrent)}）</option>${['','演習','小学生','中学生','高校生','その他'].map(c=>`<option value="${esc(c)}">${esc(c||'名前から判定')}</option>`).join('')}</select></label><p class="ws-muted" id="groupPayrollScope">現在：${plan.rows.map(r=>esc(r['時間番号'])+' '+esc(r['給与区分']||'名前から判定')).join(' ／ ')}。給与区分を選んで保存すると、この連結内の全${group.sources.length}コマに適用します。同名授業の別日のコマには適用しません。「変更しない」は各コマの設定を維持します。</p>`;
   const first=plan.rows[0],last=plan.rows.at(-1),initialStart=first['開始'],initialEnd=last['終了'];
   const textField=(label,name,value,required=false,values=plan.options?.[name]||[])=>`<label>${label}<input name="${name}" maxlength="300" ${required?'required':''} value="${esc(value||'')}" list="groupChoices-${name}"><datalist id="groupChoices-${name}">${values.map(v=>'<option value="'+esc(v)+'"></option>').join('')}</datalist></label>`;
-  const roomField=textField('教室','room',group.room,false,rooms.filter(Boolean));
+  // A datalist filters by the current text, hiding standard rooms for legacy names such as "未設定".
+  // Keep that stored value separate from the empty-room option until another room is explicitly chosen.
+  const roomField=`<div class="group-room-choice"><label>教室<select name="room" aria-label="教室">${rooms.map(r=>`<option value="${esc(r)}" ${r===currentRoom?'selected':''}>${esc(r==='未設定'?'未設定（現在の登録名）':r||'未設定')}</option>`).join('')}<option value="${esc(customRoomValue)}">その他（自由入力）</option></select></label><div id="groupRoomCustomEntry" hidden><label>教室名を入力<input id="groupRoomCustom" maxlength="300" autocomplete="off" value="${esc(currentRoom)}"></label></div></div>`;
   const currentClass=String(first['クラス']||group.className||'').trim();
   const classes=[...new Set([currentClass,...(plan.options?.className||[])].map(v=>String(v||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ja'));
   const classField=`<div class="group-class-choice"><label>クラス<select name="className" aria-label="クラス">${classes.map(c=>`<option value="${esc(c)}" ${c===currentClass?'selected':''}>${esc(c)}</option>`).join('')}<option value="">その他（自由入力）</option></select></label><label id="groupClassCustomLabel" hidden>クラス名を入力<input id="groupClassCustom" maxlength="300" autocomplete="off"></label></div>`;
@@ -94,10 +97,14 @@ async function edit(group){
   const subjectField=textField('科目','subject',first['科目']||'');
   body.innerHTML=`<form class="group-edit-form" id="groupScheduleForm"><p><b>${esc(group.className)}</b> ／ 連結した全${group.sources.length}コマを一括で変更します。</p><label>日付<input name="date" type="date" required value="${esc(group.date)}"></label><label>時間番号（先頭）<select name="slot">${slots.map(s=>`<option ${s===group.slots[0]?'selected':''}>${s}</option>`).join('')}</select></label>${roomField}${classField}${typeField}${payrollField}<label>担当講師<select name="teacher"><option value="">未設定（管理者）</option>${plan.teachers.map(t=>`<option value="${esc(t)}" ${t===group.teacher?'selected':''}>${esc(t)}</option>`).join('')}</select></label>${subjectField}<label>開始<input name="startTime" type="time" required value="${esc(initialStart)}"></label><label>終了<input name="endTime" type="time" required value="${esc(initialEnd)}"></label><p class="ws-muted">開始・終了は連結全体の両端を変更します。開始・終了を編集せずに時間番号だけ変えると、今の授業時間をそのまま移動します。出欠・カルテ・資料は保持します。</p></form>`;
   save.textContent='変更を保存';save.disabled=false;msg.textContent='';let requestId=token();const form=body.querySelector('form'),classSelect=form.elements.className,customClass=form.querySelector('#groupClassCustom'),customLabel=form.querySelector('#groupClassCustomLabel');
+  const roomSelect=form.elements.room,customRoom=form.querySelector('#groupRoomCustom'),customRoomEntry=form.querySelector('#groupRoomCustomEntry');
+  const syncRoomEntry=()=>{const custom=roomSelect.value===customRoomValue;customRoomEntry.hidden=!custom;customRoom.required=custom;};
+  syncRoomEntry();roomSelect.addEventListener('change',()=>{syncRoomEntry();if(!customRoomEntry.hidden)customRoom.focus();});
   const syncClassEntry=()=>{const custom=classSelect.value==='';customLabel.hidden=!custom;customClass.required=custom;};
   syncClassEntry();classSelect.addEventListener('change',()=>{syncClassEntry();if(!customLabel.hidden)customClass.focus();});
   form.onchange=()=>{requestId=token();msg.textContent='';};form.onsubmit=e=>{e.preventDefault();save.click();};
   save.onclick=async()=>{if(busy||!form.reportValidity())return;const fields=Object.fromEntries(new FormData(form)),payload={sourceKey,...fields,version:plan.version,requestId};
+   if(fields.room===customRoomValue){payload.room=customRoom.value.trim();if(!payload.room){msg.textContent='教室名を入力するか「未設定」を選んでください。';customRoom.focus();return;}}
    if(fields.className==='')payload.className=customClass.value.trim();
    if(!payload.className){msg.textContent='クラス名を入力してください。';customClass.focus();return;}
    if(payload.payrollCategory==='__KEEP__')delete payload.payrollCategory;

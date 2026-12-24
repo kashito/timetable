@@ -72,7 +72,7 @@ if(!$scheduleChanged){
  foreach($keys as $key)guardFixedLesson($key,$in);
  $edits=readJsonStrict($dir.'/edited_lessons.json');$updated=[];foreach($members as $old){$r=$old;$r['給与区分']=$payrollCategory;$edits[$r['_sourceKey']]=$r;$updated[]=$r;}
  $g['moveHistory'][]=['at'=>date('c'),'by'=>$actor['name'],'kind'=>'payrollCategory','from'=>$members,'to'=>$updated];$g['lastMove']=['requestId'=>$requestId,'hash'=>$requestHash];$groups[$g['id']]=$g;
- if(!safeDataTransaction([$dir.'/edited_lessons.json'=>$edits,$dir.'/lesson_groups.json'=>$groups]))staffFail('給与区分を保存できませんでした。元の授業を保持して停止しました。',500);
+ if(!safeDataTransaction([$dir.'/edited_lessons.json'=>$edits,$dir.'/lesson_groups.json'=>$groups],$saveFailure))staffFail('給与区分を保存できませんでした。'.safeDataTransactionFailureMessage($saveFailure),500);
  echo json_encode(['ok'=>true,'group'=>groupSummary($g,$updated)],JSON_UNESCAPED_UNICODE);exit;
 }
 $names=['lesson_records.json','class_state.json','room_overrides.json','lesson_fixed.json'];$maps=[];foreach($names as $n)$maps[$n]=readJsonStrict($dir.'/'.$n);
@@ -107,12 +107,18 @@ if(!$restoring&&empty($in['overrideFixed']))foreach($keys as $key)if(!empty($map
 if(empty($in['overrideNg']))foreach(readJsonStrict($dir.'/teacher_ng.json') as $ng)foreach($moved as $r)if(($ng['teacher']??'')===$r['担当講師']&&str_replace('/','-',$ng['date']??'')===$date&&(!empty($ng['allDay'])||in_array($r['時間番号'],$ng['slots']??[],true)))policyConflict('ngConflict',$r['担当講師'].'先生は '.$date.' '.$r['時間番号'].' がNG登録されています。連結全体を移動しますか？');
 $changes=[];if($archived)$changes[$dir.'/lesson_move_archive.json']=$log;
 $edits=placementMarkRemoved(readJsonStrict($dir.'/edited_lessons.json'),$replacement);foreach($moved as $r)$edits[$r['_sourceKey']]=$r;$changes[$dir.'/edited_lessons.json']=$edits;
-// Build all destinations from the original maps before replacing any overlapping member key.
-foreach($maps as $name=>$before){$after=$before;foreach($keys as $key)unset($after[$key]);foreach($members as $i=>$old){$key=$keys[$i];$next=$nextKeys[$i];if(!isset($before[$key]))continue;$value=$before[$key];$r=$moved[$i];if($name==='room_overrides.json')$value['room']=$room;if($name==='lesson_records.json')$value=array_replace($value,['eventKey'=>$next,'date'=>$date,'slot'=>$r['時間番号'],'className'=>$r['クラス'],'teacher'=>$r['担当講師'],'room'=>$room,'subject'=>$r['科目']??'']);$after[$next]=$value;}$changes[$dir.'/'.$name]=$after;}
+// Build all destinations from the original maps before replacing overlapping
+// member keys. Keep same-key entries in place so room-only moves do not reorder
+// otherwise unchanged attendance, fixed flags or other records.
+foreach($maps as $name=>$before){$after=$before;foreach($keys as $i=>$key)if($key!==$nextKeys[$i])unset($after[$key]);foreach($members as $i=>$old){$key=$keys[$i];$next=$nextKeys[$i];if(!isset($before[$key]))continue;$value=$before[$key];$r=$moved[$i];if($name==='room_overrides.json')$value['room']=$room;if($name==='lesson_records.json')$value=array_replace($value,['eventKey'=>$next,'date'=>$date,'slot'=>$r['時間番号'],'className'=>$r['クラス'],'teacher'=>$r['担当講師'],'room'=>$room,'subject'=>$r['科目']??'']);$after[$next]=$value;}$changes[$dir.'/'.$name]=$after;}
 $common=$changes[$dir.'/lesson_records.json'][$g['key']]??null;if($common)$changes[$dir.'/lesson_records.json'][$g['key']]=array_replace($common,['date'=>$date,'slot'=>implode('',array_column($moved,'時間番号')),'room'=>$room,'teacher'=>$teacher,'className'=>$moved[0]['クラス'],'subject'=>$moved[0]['科目']??'']);
-foreach($files as &$f){$old=$resolve($f['key']??'');if(isset($mapping[$old]))$f['key']=$mapping[$old];}unset($f);$changes[$dir.'/student_attachments.json']=$files;
-foreach($aliases as $a=>$v){$old=$resolve($a);if(isset($mapping[$old]))$aliases[$a]=$mapping[$old];}foreach($mapping as $old=>$next)if($old!==$next)$aliases[$old]=$next;foreach($nextKeys as $next)unset($aliases[$next]);$changes[$dir.'/lesson_key_aliases.json']=$aliases;
+foreach($files as &$f){$old=$resolve($f['key']??'');if(isset($mapping[$old])&&$old!==$mapping[$old])$f['key']=$mapping[$old];}unset($f);$changes[$dir.'/student_attachments.json']=$files;
+foreach($aliases as $a=>$v){$old=$resolve($a);if(isset($mapping[$old])&&$old!==$mapping[$old])$aliases[$a]=$mapping[$old];}foreach($mapping as $old=>$next)if($old!==$next)$aliases[$old]=$next;foreach($nextKeys as $next)unset($aliases[$next]);$changes[$dir.'/lesson_key_aliases.json']=$aliases;
 $g['moveHistory'][]=['at'=>date('c'),'by'=>$actor['name'],'from'=>$members,'to'=>$moved];$g['lastMove']=['requestId'=>$requestId,'hash'=>$requestHash];$groups[$g['id']]=$g;$changes[$dir.'/lesson_groups.json']=$groups;
+// A room change does not change occurrence keys. Do not make its success
+// depend on backing up or rewriting files whose decoded values are identical.
+// Strict comparison retains type and ordering changes that really need saving.
+foreach($changes as $file=>$value)if($value===readJsonStrict($file))unset($changes[$file]);
 if($restoring)$GLOBALS['lessonTransferRestoreSources']=$g['sources'];
-if(!safeDataTransaction($changes))staffFail('連結した授業を保存できませんでした。移動前の記録を保護して停止しました。',500);
+if(!safeDataTransaction($changes,$saveFailure))staffFail('連結した授業を保存できませんでした。'.safeDataTransactionFailureMessage($saveFailure),500);
 echo json_encode(['ok'=>true,'group'=>groupSummary($g,$moved)],JSON_UNESCAPED_UNICODE);
