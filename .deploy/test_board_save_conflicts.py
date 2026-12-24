@@ -20,7 +20,7 @@ const edit=rebaseBoard(base,{...payload,rows:[row('a','my edit'),base.rows[1]]},
 assert.equal(edit.conflicts.length,1);assert.equal(edit.next.rows[0].highlight,true);
 const deleteEdited=rebaseBoard(base,{...payload,rows:[base.rows[1]]},latest,'daily');
 assert.equal(deleteEdited.conflicts.length,1);assert.equal(deleteEdited.next.rows.some(r=>r.id==='q'),true);
-let calls=0;const saved=await saveBoardWithRebase(base,payload,async p=>{calls++;if(calls===1)throw Object.assign(Error('conflict'),{status:409});if(calls===2)throw Object.assign(Error('network'),{retryable:true});assert.equal(p.requestId,'stable');assert.equal(p.version,'v2');return p;},async()=>latest,'daily',()=>{throw Error('unexpected confirmation')});
+let calls=0;const saved=await saveBoardWithRebase(base,payload,async p=>{calls++;if(calls===1)throw Object.assign(Error('conflict'),{status:409});if(calls===2)throw Object.assign(Error('network'),{unconfirmedWrite:true});assert.equal(p.requestId,'stable');assert.equal(p.version,'v2');return p;},async()=>latest,'daily',()=>{throw Error('unexpected confirmation')});
 assert.equal(calls,3);assert.equal(saved.rows.length,4);
 await assert.rejects(saveBoardWithRebase(base,{...payload,rows:[row('a','mine'),base.rows[1]]},async()=>{throw Object.assign(Error('conflict'),{status:409});},async()=>latest,'daily',()=>false),/保存を中止/);
 const slide=(id,body,image=null)=>({id,kind:'notice',title:'案内',body,visible:true,seconds:10,image});

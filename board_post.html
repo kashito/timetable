@@ -6,22 +6,77 @@ main{max-width:640px;margin:auto;padding:20px}fieldset{border:0;padding:0;margin
 <p id="status" role="status">管理者権限を確認中…</p><p><a id="boardLink" href="daily_board.html">掲示板へ</a> ／ <a id="manageLink" href="board_guides.html?board=all">投稿一覧・編集</a></p></main>
 <script>
 (()=>{'use strict';
-const $=id=>document.getElementById(id),form=$('postForm'),fields=$('fields'),status=$('status');
+const $=id=>document.getElementById(id),form=$('postForm'),fields=$('fields'),status=$('status'),button=form.querySelector('button[type=submit]');
 const uid=()=>crypto.randomUUID().replaceAll('-','');
 $('day').value=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'});
 function links(){const date=encodeURIComponent($('day').value);$('boardLink').href='daily_board.html?date='+date;$('manageLink').href='board_guides.html?board=all&date='+date;}links();$('day').addEventListener('change',links);
-let pending=null,busy=false,uncertain=false;
+let pending=null,busy=false;
 const fail=e=>{status.textContent=e.message||'通信に失敗しました。';};
-async function api(date,payload){const r=await fetch('board_guides_api.php?board=all&date='+encodeURIComponent(date),{cache:'no-store',...(payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})});const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'掲示板の操作に失敗しました。');if(!j.guide?.canEdit)throw Error('管理者のみ操作できます。');return j.guide;}
+function controls(){
+ fields.disabled=busy;
+ const checking=!!pending?.uncertain;
+ fields.querySelectorAll('input,textarea').forEach(el=>el.disabled=checking);
+ button.textContent=checking?'保存結果を確認・再試行':'掲示板に投稿する';
+ for(const id of ['boardLink','manageLink']){if(checking){$(id).target='_blank';$(id).rel='noopener';}else{$(id).removeAttribute('target');$(id).removeAttribute('rel');}}
+}
+async function api(date,payload){
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),30000);
+ try{
+  const r=await fetch('board_guides_api.php?board=all&date='+encodeURIComponent(date),{cache:'no-store',signal:c.signal,...(payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})});
+  let j;try{j=await r.json();}catch{throw Object.assign(Error('掲示板の応答を確認できませんでした。'),{uncertain:!!payload,status:r.status});}
+  if(!r.ok||!j.ok)throw Object.assign(Error(j.error||'掲示板の操作に失敗しました。'),{status:r.status,uncertain:!!payload&&r.status>=500});
+  if(!j.guide?.canEdit||j.guide.board!=='all'||j.guide.date!==date)throw Object.assign(Error('管理者権限または対象日を確認できません。'),{uncertain:!!payload});
+  return j.guide;
+ }catch(e){if(e.unconfirmedWrite)throw Object.assign(e,{uncertain:!!payload});if(e.name==='AbortError'||e instanceof TypeError)throw Object.assign(Error('通信に時間がかかっています。'),{uncertain:!!payload});throw e;}
+ finally{clearTimeout(timer);}
+}
 async function imageData(file){if(!file)return '';if(!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type)||file.size>1048576)throw Error('PNG・JPEG・WebP・GIFの画像（1MBまで）を選んでください。');return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('画像を読み込めませんでした。'));r.readAsDataURL(file);});}
 StaffAuth.ready.then(()=>{if(StaffAuth.user?.role!=='admin'||StaffAuth.user?.mustChange){status.textContent='管理者アカウントでログインしてください。';return;}form.hidden=false;status.textContent='';}).catch(fail);
-form.addEventListener('submit',async e=>{e.preventDefault();if(busy||uncertain)return;busy=true;fields.disabled=true;status.textContent='投稿中…';try{
-const date=$('day').value,body=$('bodyText').value.trim(),image=await imageData($('imageFile').files[0]);if(!body&&!image)throw Error('本文または画像を入力してください。');
-const guide=await api(date);if(guide.slides.length>=12)throw Error('この日の案内は12件までです。既存の案内を編集してください。');
-const slide={kind:'notice',id:uid(),title:$('heading').value.trim(),body,seconds:Number($('seconds').value),visible:$('visible').checked,image:null,imageData:image};pending={date,id:slide.id};
-const saved=await api(date,{board:'all',date,mainSeconds:guide.mainSeconds,slides:[...guide.slides,slide],version:guide.version,saveDefaults:false,requestId:uid()});
-if(!saved.slides.some(s=>s.id===slide.id))throw Object.assign(Error('投稿結果を確認できません。'),{unconfirmedWrite:true});
-pending=null;form.reset();$('day').value=date;links();status.textContent=slide.visible?'掲示板に公開しました。':'非公開で保存しました。';
-}catch(err){if(err.unconfirmedWrite&&pending){try{const g=await api(pending.date);if(g.slides.some(s=>s.id===pending.id)){const date=pending.date;pending=null;form.reset();$('day').value=date;links();status.textContent='投稿の保存を確認しました。';return;}}catch{}uncertain=true;status.textContent='保存結果が不明です。投稿一覧で確認してから、このフォームを開き直してください。';}else{pending=null;fail(err);}}finally{busy=false;fields.disabled=uncertain;}});
+function complete(post,confirmed=false){
+ pending=null;form.reset();$('day').value=post.date;links();
+ status.textContent=confirmed?'投稿の保存を確認しました。':post.slide.visible?'掲示板に公開しました。':'非公開で保存しました。';
+}
+async function append(post){
+ let lastError;
+ for(let attempt=0;attempt<4;attempt++){
+  // Always read the intended day before adding. This also confirms an ambiguous
+  // earlier write even after another administrator has saved a newer receipt.
+  const guide=await api(post.date);
+  if(guide.slides.some(s=>s.id===post.slide.id)){complete(post,true);return;}
+  if(guide.slides.length>=12)throw Error('この日の案内は12件までです。既存の案内を編集してください。');
+  try{
+   const saved=await api(post.date,{board:'all',date:post.date,mainSeconds:guide.mainSeconds,slides:[...guide.slides,post.slide],version:guide.version,saveDefaults:false,requestId:post.requestId});
+   if(!saved.slides.some(s=>s.id===post.slide.id))throw Object.assign(Error('投稿結果を確認できません。'),{uncertain:true});
+   complete(post);return;
+  }catch(err){
+   lastError=err;
+   if(err.uncertain){post.uncertain=true;status.textContent='保存結果を確認中…';continue;}
+   if(err.status===409){
+    // The same ID may already have been committed. Do not overwrite or
+    // create a new ID; the next read will check the current day's list.
+    status.textContent='最新の掲示板を確認して再試行中…';continue;
+   }
+   throw err;
+  }
+ }
+ // Even if the final POST response was ambiguous, check once more.
+ const guide=await api(post.date);
+ if(guide.slides.some(s=>s.id===post.slide.id)){complete(post,true);return;}
+ throw Error(lastError?.uncertain?'保存結果を確認できませんでした。':'更新が続いています。もう一度お試しください。');
+}
+form.addEventListener('submit',async e=>{
+ e.preventDefault();if(busy)return;busy=true;controls();status.textContent=pending?.uncertain?'保存結果を確認中…':'投稿中…';
+ try{
+  if(!pending){
+   const date=$('day').value,body=$('bodyText').value.trim(),image=await imageData($('imageFile').files[0]);if(!body&&!image)throw Error('本文または画像を入力してください。');
+   const slide={kind:'notice',id:uid(),title:$('heading').value.trim(),body,seconds:Number($('seconds').value),visible:$('visible').checked,image:null,imageData:image};
+   pending={date,slide,requestId:uid(),uncertain:false};
+  }
+  await append(pending);
+ }catch(err){
+  if(pending?.uncertain){status.textContent='保存結果がまだ確認できません。入力は残しています。「保存結果を確認・再試行」を押すと同じ投稿を確認します。投稿一覧も別タブで確認できます。';}
+  else{pending=null;fail(err);}
+ }finally{busy=false;controls();}
+});
 })();
 </script></body></html>

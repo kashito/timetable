@@ -84,7 +84,7 @@ export async function saveBoardWithRebase(base,payload,send,read,kind,ask=global
   try{return await send(next);}
   catch(err){
    if(err.status!==409){
-    if(!networkRetried&&err.retryable){networkRetried=true;continue;}
+    if(!networkRetried&&(err.retryable||err.unconfirmedWrite)){networkRetried=true;continue;}
     throw err;
    }
    const latest=await read();
