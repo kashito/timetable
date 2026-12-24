@@ -19,7 +19,26 @@ function requiredFields(){
 }
 
 function lock(on){busy=on;document.querySelectorAll('#groupContent button,#groupContent input,#groupContent select,#groupContent textarea,#groupSave,#groupReload,#groupDelete,#groupParkLesson').forEach(e=>e.disabled=on||!data?.group.active);$('groupReload').disabled=on;}
-async function files(){await StudentAttachments.loadAll();const keys=new Set([data.group.key,...data.members.map(m=>m.key)]);const all=Object.entries(StudentAttachments.all()).filter(([key])=>keys.has(key)).flatMap(([,v])=>v);const unique=[...new Map(all.map(f=>[f.id,f])).values()];$('groupFileCount').textContent=unique.length+'件';$('groupFiles').innerHTML=unique.map(f=>`<p><a href="${StudentAttachments.rawUrl(f)}">${esc(f.name)}</a> <small>${esc(f.senderName||'')}</small></p>`).join('')||'<p class="ws-muted">添付資料はありません。</p>';}
+let fileRequest=0;
+async function files(){
+ const request=++fileRequest,snapshot=data;
+ const current=()=>request===fileRequest&&snapshot===data;
+ $('groupFileCount').textContent='読み込み中…';
+ $('groupFiles').textContent='添付資料を読み込んでいます。';
+ let attachments;
+ try{attachments=await StudentAttachments.loadAll();}
+ catch(error){
+  if(current()){$('groupFileCount').textContent='取得失敗';$('groupFiles').textContent='添付資料を読み込めませんでした。再読み込みしてください。';}
+  console.warn('添付資料の読み込みに失敗',error);
+  return;
+ }
+ if(!current())return;
+ const keys=new Set([snapshot.group.key,...snapshot.members.map(m=>m.key)]);
+ const all=Object.entries(attachments).filter(([key])=>keys.has(key)).flatMap(([,v])=>v);
+ const unique=[...new Map(all.map(f=>[f.id,f])).values()];
+ $('groupFileCount').textContent=unique.length+'件';
+ $('groupFiles').innerHTML=unique.map(f=>`<p><a href="${StudentAttachments.rawUrl(f)}">${esc(f.name)}</a> <small>${esc(f.senderName||'')}</small></p>`).join('')||'<p class="ws-muted">添付資料はありません。</p>';
+}
 function render(){window.RecordingTools?.repairGroup();const g=data.group;if($('groupParkLesson'))$('groupParkLesson').hidden=!g.active||StaffAuth.user?.role!=='admin'||!GroupScheduleActions.origin().startsWith('schedule_generator');document.body.dataset.groupRoom=g.room||'';savedAt(data.record.updatedAt);const addPeriods=$('groupAddPeriods');if(addPeriods)addPeriods.hidden=!g.active||StaffAuth.user?.role!=='admin';$('groupRepeat').hidden=$('groupEditSchedule').hidden=!g.active||StaffAuth.user?.role!=='admin';$('groupTests').href='test_results.html?new=1&key='+encodeURIComponent(g.key);const back=document.querySelector('.workspace-page>a.ws-button');if(back){document.querySelector('.group-page-actions').append(back);const dest=GroupScheduleActions.origin();if(StaffAuth.user?.role==='admin'||!dest.startsWith('schedule_generator'))back.href=dest;back.onclick=e=>{e.preventDefault();GroupScheduleActions.returnToSchedule(g,dest);};back.textContent='← 時間割に戻る';}$('groupHeading').textContent=g.className;$('groupSummary').textContent=g.date+' · '+g.slots+' 連結授業'+(g.active?'':'（連結解除済み・履歴）');$('groupFacts').innerHTML=[['時間',g.start+'–'+g.end],['担当',g.teacher||'未設定（管理者）'],['教室',g.room||'未設定'],['コマ数',g.sources.length+'コマ分'],['給与区分',(()=>{const values=[...new Set(data.members.map(m=>String(m.row['給与区分']||'')))];return values.length===1?(values[0]||'名前から判定'):'混在（'+data.members.map(m=>m.row['時間番号']+' '+(m.row['給与区分']||'名前から判定')).join(' ／ ')+')';})()]].map(([label,value])=>'<div><small>'+label+'</small><strong>'+esc(value)+'</strong></div>').join('')+(g.mealBreak?'<p class="group-meal">途中で食事休憩が入ります</p>':'');const notes=[...new Set(data.members.map(m=>String(m.state.publicNote??m.row['備考']??'').trim()).filter(Boolean))],publicMessage=notes.join('\n\n'),publicPreview=$('groupPublicMessagePreview');$('groupPublicNote').value=publicMessage;$('groupPublicNote').dataset.initial=publicMessage;publicPreview.hidden=!publicMessage;publicPreview.querySelector('span').textContent=publicMessage;$('groupMemo').value=data.record.memo||'';$('groupHomework').value=data.record.homework||'';$('groupDueHomework').value=data.record.dueHomework||'';window.HomeworkItemEditor?.bind($('groupHomework'),data.record,'next');window.HomeworkItemEditor?.bind($('groupDueHomework'),data.record,'due');renderNextLesson();$('groupClassSchedule').href=Workspace.classLink(g.className);const subject=g.lessonKeys?.map(key=>String(key).split('|')).find(parts=>parts.length===6&&parts[5])?.[5]||data.record.subject||'';$('groupRecords').href='lesson_records.html?class='+encodeURIComponent(g.className)+(subject?'&subject='+encodeURIComponent(subject):'');$('groupDelete').hidden=$('groupUnlink').hidden=$('groupLengthen').hidden=$('groupExtend').hidden=!g.active||StaffAuth.user?.role!=='admin';
  $('groupShorten').hidden=!g.active||StaffAuth.user?.role!=='admin'||g.sources.length<3;$('groupInvitationPicker').innerHTML=LessonInvitations.markup(data.availableStudents||[],data.regularStudents||[],data.invitedStudents||[]);LessonInvitations.bind($('groupInvitationPicker'));$('groupAttendance').innerHTML=data.students.map(name=>{const invited=(data.invitedStudents||[]).includes(name),values=data.members.map(m=>m.state.attendance?.[name]|| (!invited&&Workspace.exempt(name,g.className,g.date,m.state)?'免除':'---'));const minutes=data.members.map((m,i)=>AttendanceMinutes.timed(values[i])?m.state.attendanceMinutes?.[name]??null:null);
  const common=values.every(v=>v===values[0])?values[0]:'',sameMinutes=minutes.every(v=>v===minutes[0]),initialMinutes=common&&sameMinutes?minutes[0]:null;return `<div class="group-att-row"><strong>${esc(name)}</strong><span class="ws-muted">${common&&sameMinutes?('現在：'+esc(AttendanceMinutes.descriptive(common,initialMinutes))):data.members.map((m,i)=>esc(m.row['時間番号'])+'：'+esc(AttendanceMinutes.descriptive(values[i],minutes[i]))).join(' / ')}</span><select aria-label="${esc(name)}の出欠" data-group-attendance="${esc(name)}" data-current-exempt="${values.includes('免除')}" data-initial-value="${esc(common)}" data-initial-minutes="${esc(initialMinutes??'')}"><option value="">コマごとに異なる（変更しない）</option>${['---','出席','遅刻','欠席','早退','免除','その他','不明','未定'].map(v=>`<option value="${v}" ${v===common?'selected':''}>${v}</option>`).join('')}</select>${AttendanceMinutes.markup(common,initialMinutes)}</div>`;}).join('')||'<p>参加生徒はありません。</p>';
@@ -30,7 +49,21 @@ function render(){window.RecordingTools?.repairGroup();const g=data.group;if($('
  const scRoot=$('scGroupContacts');scRoot.innerHTML='';delete scRoot._scInbox;if(g.active&&window.StaffContacts)StaffContacts.mount(scRoot,{keys:data.members.map(m=>m.key),beforeConfirm:()=>{if(dirty)throw Error('編集中のカルテや出欠を先に「まとめて保存」してから確定してください。');lock(true);},onConfirmed:async()=>{busy=false;await load();},onFinally:()=>lock(false)});
  requiredFields();
 }
-async function load(){if(busy||saving&&dirty)return false;if(dirty&&!confirm('未保存の変更を取り消して再読み込みしますか？'))return false;clearTimeout(autoTimer);autoTimer=0;const operation=LessonOperationProgress.busy(document.querySelector('main'))?null:LessonOperationProgress.begin(document.querySelector('main'),$('groupSave'),'load');lock(true);message('読み込み中…');try{await Workspace.refresh();data=await Workspace.api('lesson_group_api.php?action=detail&id='+encodeURIComponent(id||''));render();await files();message(data.group.active?'':'連結中の記録を履歴として表示しています。');return true;}catch(e){data=null;message(e.message,true);return false;}finally{operation?.finish();lock(false);}}
+async function load(){
+ if(busy||saving&&dirty)return false;
+ if(dirty&&!confirm('未保存の変更を取り消して再読み込みしますか？'))return false;
+ clearTimeout(autoTimer);autoTimer=0;
+ const main=document.querySelector('main');
+ const operation=LessonOperationProgress.busy(main)?null:LessonOperationProgress.begin(main,$('groupSave'),'load');
+ lock(true);message('読み込み中…');
+ try{
+  const [,detail]=await Promise.all([Workspace.refresh(),Workspace.api('lesson_group_api.php?action=detail&id='+encodeURIComponent(id||''))]);
+  data=detail;render();
+  void files();
+  message(data.group.active?'':'連結中の記録を履歴として表示しています。');
+  return true;
+ }catch(e){data=null;message(e.message,true);return false;}finally{operation?.finish();lock(false);}
+}
 function draft(){const attendance=Object.create(null),attendanceMinutes=Object.create(null);document.querySelectorAll('[data-group-attendance]').forEach(s=>{
  const minutes=AttendanceMinutes.read(s);
  if(s.value!==''&&(s.value!==s.dataset.initialValue||AttendanceMinutes.value(s)!==s.dataset.initialMinutes)){

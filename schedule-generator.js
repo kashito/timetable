@@ -670,8 +670,6 @@ async function loadGeneratorOps(row){
 
   const cls=String(row['クラス']||'').trim();
   const eventKey=generatorEventKey(row);
-  const recordListLink=$('generatorRecordListLink');
-  if(recordListLink) recordListLink.href='lesson_records.html?class='+encodeURIComponent(cls)+(row['科目']?'&subject='+encodeURIComponent(row['科目']):'');
 
   $('teacherSharedMemoMsg').textContent='';
   $('generatorAttendanceMsg').textContent='';
@@ -679,12 +677,11 @@ async function loadGeneratorOps(row){
   $('generatorAttendanceList').innerHTML='<div class="generator-loading">読み込み中…</div>';
 
   generatorOpsLoaded=false;
-  try{if(window.Workspace)await Workspace.refresh();}catch(e){$('generatorAttendanceList').textContent='生徒一覧を読み込めません。詳細を開き直してください。';return;}
-  if(!await loadGeneratorClassState()){$('generatorAttendanceList').textContent='出席を読み込めません。詳細を開き直してください。';return;}
+  const [rosterLoad,stateLoad]=await Promise.allSettled([window.Workspace?.refresh(),loadGeneratorClassState()]);
+  if(rosterLoad.status==='rejected'){$('generatorAttendanceList').textContent='生徒一覧を読み込めません。詳細を開き直してください。';return;}
+  if(!stateLoad.value){$('generatorAttendanceList').textContent='出席を読み込めません。詳細を開き直してください。';return;}
   generatorOpsLoaded=true;
 
-  const classMemoKey='__CLASS_MEMO__|'+cls;
-  const classMemoState=generatorClassState[classMemoKey]||{};
   SharedNotes.mount($('fTeacherSharedMemo'),cls);
 
   const st=generatorClassState[eventKey]||{};
@@ -698,22 +695,6 @@ async function loadGeneratorOps(row){
   const legacyAutoPresent=st.attendanceTouched!==true && roster.length>0 && roster.every(name=>rawAttendance[name]==='出席');
   const attendance={...rawAttendance},autoExempt=new Set();
   if(window.Workspace)for(const n of roster)if(!invitedStudents.includes(n)&&(!attendance[n]||attendance[n]==='---')&&Workspace.exempt(n,cls,row['日付'],st)){attendance[n]='免除';autoExempt.add(n);}
-
-  const recordBox=$('generatorLessonRecord');
-  if(recordBox){
-    recordBox.textContent='読み込み中…';
-    recordBox.classList.remove('is-empty');
-    try{
-      const rr=await fetch('lesson_record_api.php?key='+encodeURIComponent(eventKey)+'&v='+Date.now(),{cache:'no-store'});
-      const rj=await rr.json();
-      const memo=(rj&&rj.ok&&rj.record)?String(rj.record.memo||'').trim():'';
-      recordBox.textContent=memo||'このコマのカルテ記録はまだありません。';
-      recordBox.classList.toggle('is-empty',!memo);
-    }catch(e){
-      recordBox.textContent='カルテを読み込めませんでした。';
-      recordBox.classList.add('is-empty');
-    }
-  }
 
   $('generatorAttendanceList').innerHTML=roster.length
     ? roster.map(name=>`<div class="generator-att-row ${attendance[name]==='免除'?'is-exempt':''}">
@@ -1038,7 +1019,6 @@ async function saveForm(){
     }
 
     applyEdits();
-    await window.LessonFixed?.refreshAll();
     refreshChoices();
     render();
     stage='出欠・招待生徒';
@@ -1054,6 +1034,7 @@ async function saveForm(){
     if(window.GeneratorExtras && mode==='edit') await GeneratorExtras.save(j.row||row);
     operation.update(100,'保存完了');
     forceCloseModal();
+    void window.LessonFixed?.refreshAll().catch(error=>console.warn('保存後の状態更新に失敗',error));
     if(mode==='add')window.HistoryWindow?.goTo(generatorDateToIso((j.row||row)['日付']));
   }catch(e){
     $('formMsg').textContent=(progress.confirmed?'授業予定は保存済みです。':'')+stage+'の'+(e.unconfirmedWrite?'保存結果が不明：':'保存失敗：')+(e.message||e);

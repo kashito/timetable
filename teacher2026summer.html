@@ -429,21 +429,6 @@ window.applyPastVisibility=applyPastVisibility;window.drawNowLine=drawNowLine;do
     }
     return classMemoCache;
   }
-  async function loadClassMemo(cls){
-    const className=String(cls||'').trim();
-    if(!className) return '';
-    try{
-      const r=await fetch('state_api.php?action=getClassMemo&classKey='+encodeURIComponent(className)+'&v='+Date.now(),{cache:'no-store'});
-      const j=await r.json();
-      if(!r.ok||!j.ok) throw new Error(j.error||'共有コメントの読込に失敗しました');
-      classMemoCache[className]=String(j.classMemo||'');
-      return classMemoCache[className];
-    }catch(e){
-      console.warn('共有コメント読込失敗',e);
-      return String(classMemoCache[className]||'');
-    }
-  }
-
   async function saveClassMemo(cls,memo){
     return SharedNotes.post(cls,document.querySelector('#teacherMemo'));
   }
@@ -599,20 +584,13 @@ async function applyReadyOnce(){
     const cls=card.dataset.class||card.querySelector('.event-title')?.textContent?.trim()||'';
     if(!key)return;
 
-    // 詳細画面は補助データの読込に失敗しても必ず開く。
-    // 以前は workbook / 教室上書き等の一時的な読込失敗で fallback 詳細に落ち、
-    // 保存ボタンや閉じる前確認が消えていた。
-    try{ await SharedClassState.loadAll(); }catch(e){ console.warn('状態読込失敗',e); }
-    let detailLoadFailed=SharedClassState.loadFailed;
-    try{if(window.Workspace)await Workspace.refresh();}catch(e){detailLoadFailed=true;console.warn('生徒の表示設定読込失敗',e);}
-    let data={rows:[],members:[]};
-    let classMemo='';
-    let lessonRecord={};
-    try{ data=await workbookData(); }catch(e){detailLoadFailed=true; console.warn('時間割詳細読込失敗',e); }
-    try{ classMemo=await loadClassMemo(cls); }catch(e){detailLoadFailed=true; console.warn('共有コメント読込失敗',e); }
-    try{ lessonRecord=await loadLessonRecord(key); }catch(e){ console.warn('授業カルテ読込失敗',e); }
-    if(!data || !Array.isArray(data.rows) || !Array.isArray(data.members)) data={rows:[],members:[]};
-    if(window.RoomOverrides){ try{ await RoomOverrides.load(); }catch(e){ console.warn('教室変更読込失敗',e); } }
+    const [stateLoad,rosterLoad,scheduleLoad,recordLoad]=await Promise.allSettled([
+      SharedClassState.loadAll(),window.Workspace?.refresh(),workbookData(),loadLessonRecord(key),window.RoomOverrides?.load()
+    ]);
+    let detailLoadFailed=[stateLoad,rosterLoad,scheduleLoad,recordLoad].some(result=>result.status==='rejected')||SharedClassState.loadFailed;
+    const data=scheduleLoad.value||{rows:[],members:[]};
+    if(!Array.isArray(data.rows)||!Array.isArray(data.members)){data.rows=[];data.members=[];detailLoadFailed=true;}
+    let lessonRecord=recordLoad.value||{_loadFailed:true};
     const st=stateForCard(card),lessonDate=card.dataset.date||key.split('|')[0];
     const regularRoster=[...new Set(data.members.filter(x=>norm(x['クラス'])===cls&&(!window.Workspace||(!Workspace.hiddenStudent(norm(x['生徒名']))&&Workspace.enrolled(x,lessonDate)))).map(x=>norm(x['生徒名'])).filter(Boolean))];
     const availableStudents=[...new Set(data.members.filter(x=>!window.Workspace||(!Workspace.hiddenStudent(norm(x['生徒名']))&&Workspace.enrolled(x,lessonDate))).map(x=>norm(x['生徒名'])).filter(Boolean))];
@@ -969,12 +947,10 @@ async function saveOpsAndClose(){
         });
         operation.update(90,'カルテ・宿題の保存完了');
         if(msg) msg.textContent='保存しました。';
-        try{
-          if(teacherAssignment.changed){await SharedClassState.loadAll();await WholeSchedule.reload();}
-          if(typeof applyReadyOnce==='function') await applyReadyOnce();
-          else if(typeof applyReady==='function') await applyReady();
-          if(typeof applyCommentIndicators==='function') await applyCommentIndicators();
-        }catch(uiError){ console.warn('保存後の画面更新に失敗',uiError); }
+        void (async()=>{
+          if(teacherAssignment.changed)await WholeSchedule.reload();
+          await applyReadyOnce();
+        })().catch(uiError=>console.warn('保存後の画面更新に失敗',uiError));
         operation.update(100,'保存完了');
         stopOpsAutosave();modal.classList.add('hidden');
         modal.setAttribute('aria-hidden','true');window.HistoryWindow?.restore(savedPosition);

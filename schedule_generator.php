@@ -215,11 +215,6 @@ body:has(#modal:not(.hidden)) .generator-today-nowline,body:has(#modal:not(.hidd
     </div>
 
     <section id="generatorOps" class="generator-ops hidden">
-      <div class="generator-ops-section generator-record-section">
-        <h3><span class="ops-icon">🗂</span>この授業の記録・カルテ</h3>
-        <div id="generatorLessonRecord" class="generator-lesson-record">読み込み中…</div>
-        <a id="generatorRecordListLink" href="lesson_records.html" class="generator-record-link">この授業のカルテ一覧を見る</a>
-      </div>
       <div class="generator-ops-section">
         <h3><span class="ops-icon">💬</span>先生共有メモ</h3>
         <p class="generator-ops-help">講師全体ページと同じ、クラス共通の先生用メモです。</p>
@@ -261,7 +256,7 @@ body:has(#modal:not(.hidden)) .generator-today-nowline,body:has(#modal:not(.hidd
 <script src="lesson-transfer-list.js?v=20261219-transfer"></script>
 <script src="teacher-ng-guard.js?v=20260910-r1"></script>
 <script src="school-holidays.js?v=20260912-r23"></script>
-<script src="generator-tools.js?v=20261218-karte-save"></script><script src="lesson-resize.js?v=20261223-resize-delete"></script><script src="schedule-generator.js?v=20261223-resize-delete"></script>
+<script src="generator-tools.js?v=20261218-karte-save"></script><script src="lesson-resize.js?v=20261223-resize-delete"></script><script src="schedule-generator.js?v=20261226-lesson-performance"></script>
 
 
 <script id="generator-nowline-today-only-v2">
