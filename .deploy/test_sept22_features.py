@@ -62,7 +62,7 @@ class September22FeatureTests(unittest.TestCase):
         self.assertIn("setInterval(updateClock,1000)", script)
         self.assertIn("：", script)
         for page, version in (("daily_board.html", "20261120-reader"), ("room_board.html", "20261008-board-dates")):
-            self.assertIn("daily-board.js?v=" + version, self.text(page))
+            self.assertIn("daily-board.js?v=20261224-conflict", self.text(page))
             self.assertIn("daily-board.css?v=" + version, self.text(page))
         self.assertIn("readerMenu.append(node)", script)  # The reader clock is accessible in the menu.
 

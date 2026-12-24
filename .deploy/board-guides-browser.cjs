@@ -2,7 +2,7 @@
 const fs=require('fs'),path=require('path'),os=require('os'),assert=require('node:assert/strict'),{spawn}=require('child_process');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=path.resolve(__dirname,'..'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'timetable-board-')),port=19873,url=`http://127.0.0.1:${port}`;
-for(const p of ['board_guides_api.php','board_guides_settings.php','daily_board_api.php','board-guides.js','board-guides.css','daily-board.js','daily-board.css','countdown.html','countdown.js','countdown.css'])fs.copyFileSync(path.join(root,p),path.join(tmp,p));
+for(const p of ['board_guides_api.php','board_guides_settings.php','daily_board_api.php','board-guides.js','board-save.js','board-guides.css','daily-board.js','daily-board.css','countdown.html','countdown.js','countdown.css'])fs.copyFileSync(path.join(root,p),path.join(tmp,p));
 fs.mkdirSync(path.join(tmp,'data'));
 fs.writeFileSync(path.join(tmp,'staff_security.php'),`<?php
 date_default_timezone_set('Asia/Tokyo');
