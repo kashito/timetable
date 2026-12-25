@@ -1,0 +1,47 @@
+name: Storage maintenance
+on:
+  schedule:
+    - cron: '31 18 * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        type: boolean
+        default: false
+        description: '期限切れ一時ファイルの整理と旧バックアップの圧縮を実行'
+permissions:
+  contents: read
+concurrency:
+  group: lolipop-production-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  capacity:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: production
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Check isolation, archive and recovery conditions
+        run: python3 -B -m unittest discover -s .deploy -p test_retention.py -v
+      - name: Check capacity and maintain expired files
+        env:
+          SSH_HOST: ${{ secrets.LOLIPOP_SSH_HOST }}
+          SSH_USER: ${{ secrets.LOLIPOP_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.LOLIPOP_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.LOLIPOP_KNOWN_HOSTS }}
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+          ENABLED: ${{ vars.LOLIPOP_DEPLOY_ENABLED }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$ENABLED" = true || { echo "Production disabled"; exit 1; }
+          umask 077
+          temp="$(mktemp -d)"
+          trap 'rm -f "$temp/key" "$temp/hosts"; rmdir "$temp"' EXIT
+          export SSH_KEY_FILE="$temp/key" SSH_KNOWN_HOSTS_FILE="$temp/hosts"
+          printf '%s\n' "$PRIVATE_KEY" > "$SSH_KEY_FILE"
+          printf '%s\n' "$KNOWN_HOSTS" > "$SSH_KNOWN_HOSTS_FILE"
+          unset PRIVATE_KEY KNOWN_HOSTS
+          python3 -B .deploy/run_retention.py
