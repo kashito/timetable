@@ -3,11 +3,11 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {spawn}=require('node:child_process'),net=require('node:net'),path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 
-test('全塾生カウントダウン：管理者の作成と生徒の残日数',async()=>{
+test('全塾生カウントダウン：掲示板で公開し、対象不明の個人予定から除外',async()=>{
  const socket=net.createServer();await new Promise(r=>socket.listen(0,'127.0.0.1',r));
  const port=socket.address().port;await new Promise(r=>socket.close(r));
  const url='http://127.0.0.1:'+port;
- const server=spawn('python3',['-m','http.server',String(port),'--bind','127.0.0.1','--directory',path.resolve(__dirname,'..')],{stdio:'ignore'});
+ const server=spawn(process.env.PYTHON_BIN||'python3',['-m','http.server',String(port),'--bind','127.0.0.1','--directory',path.resolve(__dirname,'..')],{stdio:'ignore'});
  let browser;
  try{
   for(let i=0;;i++){try{await fetch(url+'/notices.html');break;}catch(e){if(i>=60)throw e;await new Promise(r=>setTimeout(r,50));}}
@@ -40,7 +40,7 @@ test('全塾生カウントダウン：管理者の作成と生徒の残日数',
   await page.getByText('検証：通信失敗').waitFor();
   assert.equal(await form.locator('[name=title]').inputValue(),'私立高校入試');
   await page.getByRole('button',{name:'公開して作成'}).click();
-  await page.getByText('全塾生向けに公開しました。').waitFor();
+  await page.getByText('掲示板向けに公開しました。').waitFor();
   assert.deepEqual(posted[0],posted[1]);
   const {requestId,...event}=posted[1];assert.match(requestId,/^[0-9a-f]{32}$/);
   assert.deepEqual(event,{action:'event_save',kind:'notice',category:'event',title:'私立高校入試',startDate:'2026-12-15',endDate:'2026-12-15',body:'',targetClasses:[],published:true,archived:false,removeImage:false});
@@ -57,15 +57,26 @@ test('全塾生カウントダウン：管理者の作成と生徒の残日数',
    {...published[0],id:'c'.repeat(24),title:'学校別',kind:'school',schoolId:'school-a'},
    {...published[0],id:'d'.repeat(24),title:'終了済み',startDate:'2026-12-13'});
   await student.goto(url+'/student.html');
-  const banner=student.locator('#studentGlobalCountdowns');await banner.waitFor();
-  assert.equal(await banner.locator('a').count(),1);
-  assert.match(await banner.innerText(),/私立高校入試/);assert.equal(await banner.locator('strong').innerText(),'あと 1 日');
-  for(const width of [360,1280]){
-   await student.setViewportSize({width,height:760});
-   assert(await banner.locator('a').evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth));
-  }
-  await student.clock.fastForward(61_000);assert.equal(await banner.locator('strong').innerText(),'本日');
-  await student.clock.fastForward(86_400_000);assert.equal(await banner.isVisible(),false);
+  await student.waitForFunction(()=>window.CalendarView?.loaded);
+  assert.equal(await student.locator('.ce-countdown').count(),0);
+  assert.equal(await student.locator('#studentGlobalCountdowns').count(),0);
+  await student.evaluate(()=>{
+   window.StudentSchedule={getStudentName:()=>'検証生徒'};
+   const host=document.querySelector('#schedule');
+   for(const d of ['2026-12-14','2026-12-15']){
+    const div=document.createElement('div');div.dataset.calendarDate=d;host.append(div);
+   }
+   document.dispatchEvent(new Event('student-selection-changed'));
+  });
+  const days=student.locator('[data-calendar-date]');
+  await days.getByRole('link',{name:/クラス別/}).first().waitFor({timeout:5000});
+  assert.equal(await days.getByRole('link',{name:/私立高校入試/}).count(),0);
+  assert.equal(await days.getByRole('link',{name:/学校別/}).count(),0);
+  await student.clock.fastForward(61000);
+  assert.equal(await days.getByRole('link',{name:/私立高校入試/}).count(),0);
+  await student.evaluate(()=>{window.StudentSchedule.getStudentName=()=>'';document.dispatchEvent(new Event('student-selection-changed'));});
+  await student.waitForFunction(()=>window.CalendarView.loaded);
+  assert.equal(await days.locator('.ce-countdown').count(),0);
   role='teacher';await page.goto(url+'/notices.html');await page.locator('#noticeSchool').waitFor();
   assert.equal(await page.locator('#calendarCountdownNew').isVisible(),false);
  }finally{await browser?.close();server.kill();}

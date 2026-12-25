@@ -45,7 +45,7 @@ if(!$exists)staffFail('クラスが見つかりません。詳細を開き直し
 $legacy=[];$states=readJsonStrict(__DIR__.'/data/class_state.json');$memos=readJsonStrict(__DIR__.'/data/class_memos.json');
 foreach($states as $key=>$st)if(strpos((string)$key,'__CLASS_MEMO__|')===0&&snClass(substr($key,15))===$class){$text=trim((string)($st['teacherMemo']??''));if($text!=='')$legacy[$text]=true;}
 foreach($memos as $key=>$v)if(snClass((string)$key)===$class&&is_string($v)&&trim($v)!=='')$legacy[trim($v)]=true;
-$virtual=[];foreach(array_keys($legacy) as $text){$text=(string)$text;$id='legacy_'.hash('sha256',$class.'|'.$text);$already=false;foreach($data['notes'] as $n)if(!empty($n['legacy'])&&snClass($n['className'])===$class&&$n['text']===$text){$already=true;break;}if(!$already)$virtual[$id]=['id'=>$id,'className'=>$class,'text'=>$text,'legacy'=>true,'author'=>null,'authorId'=>null,'createdAt'=>null,'done'=>false,'completionHistory'=>[]];}
+$virtual=[];foreach(array_keys($legacy) as $text){$text=(string)$text;$id='legacy_'.hash('sha256',$class.'|'.$text);$already=false;foreach($data['notes'] as $n)if(!empty($n['legacy'])&&snClass($n['className'])===$class&&($n['legacyOriginal']??$n['text'])===$text){$already=true;break;}if(!$already)$virtual[$id]=['id'=>$id,'className'=>$class,'text'=>$text,'legacy'=>true,'author'=>null,'authorId'=>null,'createdAt'=>null,'done'=>false,'completionHistory'=>[]];}
 function snList(){global $data,$virtual,$class;$out=[];foreach(array_merge($virtual,$data['notes']) as $r)if(snClass($r['className'])===$class)$out[]=snProjection($r);usort($out,fn($a,$b)=>(int)$a['done']<=>(int)$b['done']?:strcmp($b['createdAt']??'',$a['createdAt']??'')?:strcmp($b['id'],$a['id']));return $out;}
 if($_SERVER['REQUEST_METHOD']==='GET'){snRespond(['ok'=>true,'className'=>$class,'notes'=>snList(),'staff'=>snStaff(),'classRecipients'=>snClassRecipients($class)],JSON_UNESCAPED_UNICODE);exit;}
 if($_SERVER['REQUEST_METHOD']!=='POST')staffFail('Method not allowed',405);
@@ -66,21 +66,35 @@ if($action==='post'){
  if($label!==''&&!in_array($label,$context['subjects'],true))staffFail('この授業にその科目タブはありません。',400);
  if($label==='')unset($r['subjectTab']);else $r['subjectTab']=$label;
  $data['notes'][$id]=$r;unset($virtual[$id]);
-}elseif($action==='editTodo'){
- if($actor['role']!=='admin')staffFail('TODOの本文を編集できるのは管理者のみです。');
- $id=snText($in,'id',80);$r=$data['notes'][$id]??null;
- if(!$r||empty($r['todo'])||snClass($r['className'])!==$class)staffFail('TODOが見つかりません。',404);
- if(!hash_equals(snProjection($r)['version'],snText($in,'version',64)))staffFail('別の画面でTODOが更新されました。一覧を再読み込みして内容を確認してください。',409);
+}elseif($action==='editTodo'||$action==='editNote'){
+ if($actor['role']!=='admin')staffFail('先生への連絡・TODOを編集できるのは管理者のみです。',403);
+ $id=snText($in,'id',80);$r=$data['notes'][$id]??$virtual[$id]??null;
+ $todo=$action==='editTodo';
+ if(!$r||(!empty($r['todo']))!==$todo||snClass($r['className'])!==$class)staffFail('対象の連絡またはTODOが見つかりません。',404);
+ if(!hash_equals(snProjection($r)['version'],snText($in,'version',64)))staffFail('別の画面で更新されています。入力内容を控えて一覧を再読み込みしてください。',409);
  $text=snText($in,'text',30000);
  if(preg_match('//u',$text)!==1)staffFail('入力内容を確認してください。',400);
  $changed=$r['text']!==$text;
+ if(array_key_exists('assigneeIds',$in)){
+  if(!$todo||!empty($r['done']))staffFail('担当の変更は未完了のTODOで行ってください。',400);
+  $targets=snTargets($in,$class);
+  if($targets!==($r['recipientIds']??[])){
+   $r['recipientIds']=$targets;$r['recipientNames']=snRecipientNames($targets);
+   $r['reads']=[$actor['id']=>$now];
+   $r['assignmentHistory'][]=['todo'=>true,'assigneeIds'=>$targets,'at'=>$now,'by'=>$actor['name'],'byId'=>$actor['id']];
+   $changed=true;
+  }
+ }
  if($changed){
+  if(!empty($r['legacy'])&&!isset($r['legacyOriginal']))$r['legacyOriginal']=$r['text'];
   $r['text']=$text;$r['editedAt']=$now;
-  $data['notes'][$id]=$r;
-  if(!safeJsonWriteAtomic($file,$data))staffFail('TODOを保存できませんでした。入力は残しています。',500);
+  $data['notes'][$id]=$r;unset($virtual[$id]);
+  if(!safeJsonWriteAtomic($file,$data))staffFail('編集を保存できませんでした。入力は残しています。',500);
  }
  $note=snProjection($r);$note['className']=$class;
- snRespond(['ok'=>true,'changed'=>$changed,'note'=>$note]);exit;
+ if(!empty($in['includeList']))snRespond(['ok'=>true,'changed'=>$changed,'notes'=>snList()]);
+ else snRespond(['ok'=>true,'changed'=>$changed,'note'=>$note]);
+ exit;
 }elseif($action==='done'){
  $id=snText($in,'id',80);$r=$data['notes'][$id]??$virtual[$id]??null;if(!$r||snClass($r['className'])!==$class)staffFail('共有メモが見つかりません。',404);$done=$in['done']??null;if(!is_bool($done))staffFail('完了状態を確認してください。',400);
  if(!empty($r['todo'])&&!snExtraProjection($r)['canComplete'])staffFail('このTODOの担当者または管理者が完了を操作できます。');

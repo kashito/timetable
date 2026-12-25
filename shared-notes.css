@@ -6,3 +6,15 @@
 
 .shared-note-target-wrap[hidden]{display:none!important}.shared-note-compose label{display:flex;align-items:center;gap:6px}.shared-note-compose input[type=checkbox]{width:18px!important;height:18px!important;margin:0!important;padding:0!important}
 .shared-note-text a{color:#075985;text-decoration:underline;text-underline-offset:2px;font-weight:700;overflow-wrap:anywhere}.shared-note-text a:hover{color:#0c4a6e}.shared-note-copy{white-space:nowrap}
+
+dialog.shared-note-editor{box-sizing:border-box;width:min(490px,94vw);max-height:90dvh;overflow:auto;padding:20px;border:0;border-radius:14px;color:#19344b;background:white;box-shadow:0 18px 60px #10273942}
+.shared-note-editor::backdrop{background:#10273973}
+.shared-note-editor h3{margin:0;font-size:19px}
+.shared-note-editor p{font-size:13px;color:#4b6378}
+.shared-note-editor label{display:grid;gap:6px;margin:12px 0;font-weight:700}
+.shared-note-editor :is(textarea,select){box-sizing:border-box;min-width:0;width:100%;padding:10px;border:1px solid #a7bdcd;border-radius:7px;background:white;color:#142e43;font:400 16px/1.5 system-ui}
+.shared-note-editor textarea{resize:vertical}
+.shared-note-editor [role=alert]{color:#ac2334}
+.shared-note-editor .shared-note-actions{justify-content:flex-end}
+.shared-note-editor .ws-button{min-height:42px;padding:8px 14px;font-size:14px}
+.shared-note-editor [data-save]{background:#145c82;color:white}

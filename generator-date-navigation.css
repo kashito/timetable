@@ -30,12 +30,18 @@ html.generator-focused body.workspace-admin #generatorViewBar{top:0}
 
 /* A single vertical scrollbar: only horizontal scrolling belongs to the grid. */
 body:has(#gridWrap),html.generator-focused body{overflow:visible!important}
-body:has(#gridWrap)>.workspace-nav,body:has(#gridWrap)>header,body:has(#gridWrap) #generatorViewBar{position:static!important}
+body:has(#gridWrap)>header{position:static!important}
+body:has(#gridWrap)>.workspace-nav{position:sticky!important;top:0;z-index:46}
+html.generator-focused body:has(#gridWrap)>#generatorViewBar{top:0!important}
+body:has(#gridWrap) #generatorViewBar{
+ position:sticky!important;top:var(--generator-menu-height,0px)!important;z-index:45;
+ max-height:52dvh;overflow-y:auto;box-sizing:border-box;
+}
+html:has(#gridWrap){scroll-padding-top:calc(var(--generator-menu-height,0px) + var(--generator-viewbar-height,0px) + 72px)}
+@media(max-height:550px){
+ body:has(#gridWrap)>.workspace-nav{flex-wrap:nowrap;overflow-x:auto}
+ body:has(#gridWrap)>.workspace-nav>*{flex:none;white-space:nowrap}
+ body:has(#gridWrap) #generatorViewBar{max-height:38dvh}
+}
 html.generator-focused main{height:auto!important}
 body #gridWrap,html.generator-focused #gridWrap{height:auto!important;max-height:none!important;overflow-x:auto;overscroll-behavior-y:auto;scrollbar-gutter:auto}
-
-/* Keep the existing toggle reachable without pinning the full date toolbar. */
-#generatorHeaderToggle.generator-header-toggle-floating{
-  position:fixed;top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));
-  min-height:40px;z-index:91;box-shadow:0 2px 8px #18314b38;
-}

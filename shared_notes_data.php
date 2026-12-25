@@ -21,7 +21,7 @@ function snVirtualNotes(){
   $class=snClass((string)$class);
   if($class!==''&&is_string($text)&&trim($text)!=='')$legacy[$class][trim($text)]=true;
  }
- $stored=[];foreach($data['notes'] as $note)if(!empty($note['legacy']))$stored[snClass($note['className'])][(string)$note['text']]=true;
+ $stored=[];foreach($data['notes'] as $note)if(!empty($note['legacy']))$stored[snClass($note['className'])][(string)($note['legacyOriginal']??$note['text'])]=true;
  $virtual=[];foreach($legacy as $class=>$texts)foreach(array_keys($texts) as $text){
   $text=(string)$text;if(isset($stored[$class][$text]))continue;
   $id='legacy_'.hash('sha256',$class.'|'.$text);

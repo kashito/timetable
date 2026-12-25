@@ -42,6 +42,20 @@ const root=path.resolve(__dirname,'..');
   if(process.env.TEST_RESULTS_SCREENSHOTS)await page.screenshot({path:path.join(process.env.TEST_RESULTS_SCREENSHOTS,mobile?'test-results-mobile.png':'test-results-desktop.png')});
   await page.locator('dialog button[type=submit]').click();await page.locator('dialog').waitFor({state:'detached'});
   assert.equal(saved[2].scores['検証A'],null);assert.equal(saved[2].statuses['検証A'],'ungraded');
+  items.push({...items[0],id:'other',className:'検証クラス別',scores:{'検証A':7,'検証AB':18},statuses:{},pendingStudents:['検証A']},
+   {...items[0],id:'third',className:'検証クラス',scores:{'検証AB':17},statuses:{},pendingStudents:[]});
+  await page.locator('#testReload').click();
+  await page.locator('[data-test="third"]').waitFor();
+  await page.locator('[data-test="fixture"] [data-filter="student"]').filter({hasText:'検証A'}).click();
+  assert.equal(await page.locator('.test-card').count(),2);
+  assert.deepEqual(await page.locator('.test-score [data-filter]').allTextContents(),['検証A','検証A']);
+  await page.locator('[data-test="fixture"] [data-filter="lesson"]').click();
+  assert.equal(await page.locator('.test-card').count(),1);
+  await page.locator('[data-clear="student"]').click();
+  assert.deepEqual(await page.locator('.test-card').evaluateAll(cards=>cards.map(c=>c.dataset.test)),['fixture','third']);
+  await page.locator('[data-clear="lesson"]').click();
+  assert.equal(await page.locator('.test-card').count(),3);
+  assert.equal(saved.length,3);
   assert.deepEqual(errors,[]);await context.close();console.log(`${mobile?'Mobile':'Desktop'} input, validation, roundtrip, copy, zero and clear: passed`);
  }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

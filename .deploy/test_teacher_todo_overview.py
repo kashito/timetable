@@ -209,6 +209,46 @@ class TeacherTodoOverviewTests(unittest.TestCase):
         self.assertEqual(self.request('shared_notes_api.php', payload, self.teacher, self.teacher_csrf)[0], 200)
         self.assertFalse(self.item('mine')['done'])
 
+    def test_detail_admin_edit_note_and_todo(self):
+        def notes():
+            return self.request('shared_notes_api.php?className=Current', client=self.admin)[1]['notes']
+        def payload(note):
+            return dict(action='editTodo' if note.get('todo') else 'editNote',
+                        className='Current', id=note['id'], version=note['version'],
+                        text='更新された本文', includeList=True)
+        def edit(data):
+            return self.request('shared_notes_api.php', data, self.admin, self.csrf)
+        row = next(n for n in notes() if n['id']=='ordinary-note')
+        body = payload(row)
+        before = self.snapshot()
+        self.assertEqual(self.request('shared_notes_api.php', body, self.teacher, self.teacher_csrf)[0], 403)
+        self.assertEqual(self.request('shared_notes_api.php', body, self.admin)[0], 403)
+        self.assertEqual(edit(dict(body, text='  '))[0], 400)
+        self.assertEqual(edit(dict(body, className='Past'))[0], 404)
+        self.assertEqual(edit(dict(body, assigneeIds=['teacher']))[0], 400)
+        self.assertEqual(self.snapshot(), before)
+        code, result = edit(body)
+        self.assertEqual(code, 200, result)
+        saved = next(n for n in result['notes'] if n['id']==row['id'])
+        self.assertEqual(saved['text'], body['text'])
+        for key in ('createdAt','author','done','recipientIds','reads','completionHistory'):
+            self.assertEqual(saved[key], row[key])
+        self.assertEqual(edit(dict(body,text='古い画面'))[0],409)
+        todo = next(n for n in notes() if n['id']=='admin-only')
+        self.assertEqual(edit(dict(payload(todo),assigneeIds=['missing']))[0],400)
+        self.assertEqual(edit(dict(payload(todo),assigneeIds=['teacher']))[0],200)
+        self.assertEqual(self.item('admin-only')['recipientIds'], ['teacher'])
+        done = next(n for n in notes() if n['id']=='completed')
+        self.assertEqual(edit(dict(payload(done),assigneeIds=['teacher']))[0],400)
+        self.assertEqual(edit(payload(done))[0],200)
+        self.assertTrue(self.item('completed')['done'])
+        self.write('class_memos.json',{'Current':'古い連絡'})
+        legacy=next(n for n in notes() if n.get('legacy'))
+        self.assertEqual(edit(payload(legacy))[0],200)
+        self.assertEqual([n['text'] for n in notes() if n.get('legacy')],['更新された本文'])
+        timeline=self.request('shared_notes_api.php?timeline=1',client=self.teacher)[1]['notes']
+        self.assertEqual([n['text'] for n in timeline if n.get('legacy')],['更新された本文'])
+
     def test_admin_edits_todo_without_changing_assignee_completion_or_sending_mail(self):
         self.settings(self.admin, {'email':'notice@example.invalid','from':''}, self.csrf)
         self.assertEqual(self.complete()[0], 200)

@@ -56,7 +56,18 @@ class EventsGroupTests(unittest.TestCase):
     def test_countdown_event_category_roundtrip(self):
         event,_=self.calendar(kind='notice',schoolId='',category='event',title='検証イベント')
         self.assertEqual(event['category'],'event')
-        self.assertEqual([e['id'] for e in self.public('検証生徒A')],[event['id']])
+        self.assertEqual(self.public('検証生徒A'),[])
+        self.assertEqual(self.request('calendar_events_api.php')[1]['events'][0]['id'],event['id'])
+
+    def test_countdown_requires_a_matching_student_target(self):
+        for category in ('test','exam','mock','event'):
+            self.calendar(kind='notice',schoolId='',category=category,targetClasses=[])
+        school,_=self.calendar(kind='school',schoolId='a',category='test')
+        notice,_=self.calendar(kind='notice',schoolId='',category='announcement')
+        self.assertEqual({e['id'] for e in self.public('検証生徒A')},{school['id'],notice['id']})
+        for name in ['検証生徒B','未登録','']:
+            self.assertEqual([e['id'] for e in self.public(name)],[notice['id']])
+        self.assertEqual(len(self.request('calendar_events_api.php')[1]['events']),6)
 
     def test_global_countdown_publish_edit_and_hide(self):
         payload=self.event()
@@ -70,7 +81,8 @@ class EventsGroupTests(unittest.TestCase):
         item=j['event']
         self.assertEqual((item['schoolId'],item['targetClasses'],item['startDate'],item['endDate']),('',[],'2099-02-10','2099-02-10'))
         for name in ['検証生徒A','検証生徒B','']:
-            self.assertEqual([e['id'] for e in self.public(name)],[item['id']])
+            self.assertEqual(self.public(name),[])
+        self.assertEqual([e['id'] for e in self.request('calendar_events_api.php')[1]['events']],[item['id']])
         self.assertTrue(self.post('calendar_events_api.php',payload)[1]['duplicate'])
         payload.update(id=item['id'],version=item['version'],published=False)
         self.assertEqual(self.post('calendar_events_api.php',payload)[0],200)

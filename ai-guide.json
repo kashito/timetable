@@ -437,37 +437,37 @@
       "source": [
         {
           "file": "student.html",
-          "line": 1280,
+          "line": 1279,
           "code": "schedulePrivateFrom=publicSettings?.ok?String(publicSettings.privateFrom||''):'';"
         },
         {
           "file": "student.html",
-          "line": 834,
+          "line": 833,
           "code": "const hideTentative = !StaffAuth.user && schedulePrivateFrom;"
         },
         {
           "file": "student.html",
-          "line": 836,
+          "line": 835,
           "code": "? resolvedStudentNormal.filter(r => r.date <= scheduleConfirmedDate || r.date < schedulePrivateFrom || window.LessonFixed?.isFixed(lessonRoomKey(r)))"
         },
         {
           "file": "student.html",
-          "line": 943,
+          "line": 942,
           "code": "const privatePending = !!(hideTentative && date >= schedulePrivateFrom);"
         },
         {
           "file": "student.html",
-          "line": 946,
+          "line": 945,
           "code": "const todayFinalizedAsOff = !!(date === today && japanNow.hour >= 6 && visibleEvents.length === 0);"
         },
         {
           "file": "student.html",
-          "line": 453,
+          "line": 452,
           "code": "function scheduleSixAmPublicationRefresh(clock) {"
         },
         {
           "file": "student.html",
-          "line": 957,
+          "line": 956,
           "code": "const dayState=StudentScheduleModel.dayState({"
         },
         {
@@ -496,7 +496,7 @@
       "source": [
         {
           "file": "student.html",
-          "line": 391,
+          "line": 390,
           "code": "<p class=\"schedule-change-note\">スケジュールに変更が入る可能性があります</p>"
         },
         {
@@ -506,7 +506,7 @@
         },
         {
           "file": "student.html",
-          "line": 955,
+          "line": 954,
           "code": "const emptyDayLabel=SchoolHolidays.emptyDayLabel(date);"
         },
         {
@@ -542,7 +542,7 @@
       "source": [
         {
           "file": "student.html",
-          "line": 963,
+          "line": 962,
           "code": "${dayState.label||dayMeetingStart||dayGaps.length?`<div class=\"day-overview\">"
         },
         {
@@ -567,12 +567,12 @@
         },
         {
           "file": "student.html",
-          "line": 1033,
+          "line": 1032,
           "code": "<div class=\"student-material-actions\"><button type=\"button\" class=\"student-materials-view\" data-material-key=\"${esc(key)}\" aria-expanded=\"false\">資料を見る <span>確認中</span></button><button type=\"button\" class=\"student-card-send-btn\" data-send-key=\"${esc(key)}\">資料を送る</button></div>"
         },
         {
           "file": "student.html",
-          "line": 1035,
+          "line": 1034,
           "code": "<details class=\"student-other-info\"><summary>その他の情報</summary><div class=\"student-other-info-body\">"
         },
         {

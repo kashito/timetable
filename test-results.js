@@ -16,10 +16,42 @@ async function load(){if(loading)return;loading=true;try{
  draw();$('testMessage').textContent='';if(testId){const selected=data.items.find(r=>r.id===testId);$('testContext').textContent=selected?'共有リンクのテスト結果を表示しています。':'このテスト結果は見つかりません。';}if(params.get('new')==='1'&&!newOpened&&!testId&&data.context){newOpened=true;await edit(null);}
  }catch(e){$('testMessage').textContent=e.message;}finally{loading=false;}}
 function scoreNames(r){const direction=document.getElementById('testScoreOrder')?.value||'desc';return Object.keys(r.scores).filter(n=>!Workspace.withdrawnStudent(n)).sort((a,b)=>{if(direction==='name')return a.localeCompare(b,'ja');const aValid=state(r,a)==='reported',bValid=state(r,b)==='reported';if(aValid!==bValid)return aValid?-1:1;return (aValid?(direction==='asc'?1:-1)*(r.scores[a]-r.scores[b]):0)||a.localeCompare(b,'ja');});}
-function draw(){if(!data)return;const q=$('testSearch').value.trim().toLocaleLowerCase(),pending=$('testPending').checked;
- const rows=data.items.filter(r=>(!testId||r.id===testId)&&(!r.archived||$('testHidden').checked||!!testId)&&(!pending||r.pendingStudents?.length)&&(!$('testFrom').value||r.date>=$('testFrom').value)&&(!$('testUntil').value||r.date<=$('testUntil').value)&&(!q||[r.name,r.className,...Object.keys(r.scores).filter(n=>!Workspace.withdrawnStudent(n))].join(' ').toLocaleLowerCase().includes(q)));
- $('testCount').textContent=rows.length+'件のテスト'+(pending?' ／ 未報告 '+rows.reduce((n,r)=>n+r.pendingStudents.length,0)+'件':'');
- $('testList').innerHTML=rows.map(r=>`<article class="test-card ${r.archived?'is-archived':''}" data-test="${r.id}"><header><div><p class="test-meta">${esc(r.date)} ${esc(r.slots)} · ${esc(r.className)}</p><h2>${esc(r.name)} ${r.archived?'（非表示）':''}</h2></div><div><button type="button" class="ws-button" data-copy>結果をコピー</button><button type="button" class="ws-button" data-edit>結果を記録・修正</button>${data.canArchive?`<button type="button" class="ws-button" data-archive>${r.archived?'再表示':'非表示'}</button>`:''}</div></header><div class="test-scores">${scoreNames(r).filter(n=>!pending||r.pendingStudents.includes(n)).map(n=>`<div class="test-score" data-status="${state(r,n)}"><span>${esc(n)}</span><strong>${esc(scoreText(r,n))}${state(r,n)==='reported'?'<small>正答率 '+rateText(r,n)+'</small>':''}</strong>${r.pendingStudents?.includes(n)?`<button type="button" class="ws-button" data-student="${esc(n)}">結果を入力</button>`:''}</div>`).join('')||'<p>結果は未記録です。</p>'}</div>${r.note?'<p class="test-note">'+esc(r.note)+'</p>':''}<p class="test-meta">記録：${esc(r.updatedBy)} · ${esc(new Date(r.updatedAt).toLocaleString('ja-JP'))}</p>${r.history?.length?'<details class="test-history"><summary>変更履歴 '+r.history.length+'件</summary>'+r.history.map(h=>'<p>'+esc(h.by)+' · '+esc(h.at)+'</p>'+(h.previous?'<pre>'+esc(h.previous.name)+'\n'+esc(Object.keys(h.previous.scores).filter(n=>!Workspace.withdrawnStudent(n)).map(n=>n+'：'+scoreText(h.previous,n)).join('\n'))+'</pre>':'')).join('')+'</details>':''}</article>`).join('')||'<p>条件に合うテスト結果はありません。</p>';
+const selected={student:'',lesson:''};
+function filterButton(type,value){
+ if(!value)return '';
+ return `<button type="button" class="test-filter-name" data-filter="${type}" aria-label="${type==='student'?'生徒':'授業'}：${esc(value)}で絞り込む">${esc(value)}</button>`;
+}
+function applyFilter(type,value){
+ selected[type]=value;
+ draw();
+ const controls=$('testSelections');
+ (controls.querySelector('[data-clear="'+type+'"]')||controls.querySelector('button')||$('testSearch')).focus({preventScroll:true});
+ $('testSearch').closest('section').scrollIntoView({block:'nearest'});
+}
+$('testSelections').onclick=e=>{
+ const button=e.target.closest('[data-clear]');
+ if(button)applyFilter(button.dataset.clear,'');
+};
+const matching=n=>!selected.student||n===selected.student;
+function draw(){if(!data)return;
+ const chips=$('testSelections');
+ chips.replaceChildren();
+ for(const [type,name] of Object.entries(selected)){
+  if(!name)continue;
+  const button=document.createElement('button');
+  button.type='button';button.className='ws-button';
+  button.dataset.clear=type;
+  button.textContent=(type==='student'?'生徒：':'授業：')+name+' ×';
+  button.setAttribute('aria-label',name+'の絞り込みを解除');
+  chips.append(button);
+ }
+ chips.hidden=!chips.childElementCount;
+ const q=$('testSearch').value.trim().toLocaleLowerCase(),pending=$('testPending').checked;
+ const pendingCount=r=>(r.pendingStudents||[]).filter(n=>matching(n)&&!Workspace.withdrawnStudent(n)).length;
+ const rows=data.items.filter(r=>(!selected.lesson||r.className===selected.lesson)&&
+  (!selected.student||(!Workspace.withdrawnStudent(selected.student)&&Object.prototype.hasOwnProperty.call(r.scores,selected.student)))&&(!testId||r.id===testId)&&(!r.archived||$('testHidden').checked||!!testId)&&(!pending||pendingCount(r))&&(!$('testFrom').value||r.date>=$('testFrom').value)&&(!$('testUntil').value||r.date<=$('testUntil').value)&&(!q||[r.name,r.className,...Object.keys(r.scores).filter(n=>!Workspace.withdrawnStudent(n))].join(' ').toLocaleLowerCase().includes(q)));
+ $('testCount').textContent=rows.length+'件のテスト'+(pending?' ／ 未報告 '+rows.reduce((n,r)=>n+pendingCount(r),0)+'件':'');
+ $('testList').innerHTML=rows.map(r=>`<article class="test-card ${r.archived?'is-archived':''}" data-test="${r.id}"><header><div><p class="test-meta">${esc(r.date)} ${esc(r.slots)} · ${filterButton('lesson',r.className)}</p><h2>${esc(r.name)} ${r.archived?'（非表示）':''}</h2></div><div><button type="button" class="ws-button" data-copy>結果をコピー</button><button type="button" class="ws-button" data-edit>結果を記録・修正</button>${data.canArchive?`<button type="button" class="ws-button" data-archive>${r.archived?'再表示':'非表示'}</button>`:''}</div></header><div class="test-scores">${scoreNames(r).filter(n=>matching(n)&&(!pending||r.pendingStudents.includes(n))).map(n=>`<div class="test-score" data-status="${state(r,n)}"><span>${filterButton('student',n)}</span><strong>${esc(scoreText(r,n))}${state(r,n)==='reported'?'<small>正答率 '+rateText(r,n)+'</small>':''}</strong>${r.pendingStudents?.includes(n)?`<button type="button" class="ws-button" data-student="${esc(n)}">結果を入力</button>`:''}</div>`).join('')||'<p>結果は未記録です。</p>'}</div>${r.note?'<p class="test-note">'+esc(r.note)+'</p>':''}<p class="test-meta">記録：${esc(r.updatedBy)} · ${esc(new Date(r.updatedAt).toLocaleString('ja-JP'))}</p>${r.history?.length?'<details class="test-history"><summary>変更履歴 '+r.history.length+'件</summary>'+r.history.map(h=>'<p>'+esc(h.by)+' · '+esc(h.at)+'</p>'+(h.previous?'<pre>'+esc(h.previous.name)+'\n'+esc(Object.keys(h.previous.scores).filter(n=>matching(n)&&!Workspace.withdrawnStudent(n)).map(n=>n+'：'+scoreText(h.previous,n)).join('\n'))+'</pre>':'')).join('')+'</details>':''}</article>`).join('')||'<p>条件に合うテスト結果はありません。</p>';
 }
 function resultText(r){const url=new URL('test_results.html',location.href);url.searchParams.set('test',r.id);return ['【テスト結果】'+r.name,r.date+' '+r.slots+' '+r.className,...scoreNames(r).map(n=>n+'：'+scoreText(r,n)+(state(r,n)==='reported'?' 正答率 '+rateText(r,n):'')),'結果の詳細：'+url.href].join('\n');}
 async function copyResult(r){const text=resultText(r);try{await navigator.clipboard.writeText(text);$('testMessage').textContent='結果とリンクをコピーしました。授業のカルテに貼り付けて保存してください。';}catch{const d=document.createElement('dialog');d.className='test-dialog';d.setAttribute('aria-label','結果をコピー');d.innerHTML='<header><h2>結果をコピー</h2><button class="ws-button" type="button">閉じる</button></header><div class="test-edit-body"><p>下の内容をコピーして、授業のカルテに貼り付けてください。</p><textarea readonly rows="12" aria-label="コピーするテスト結果" style="width:100%"></textarea></div>';d.querySelector('textarea').value=text;d.querySelector('button').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();d.querySelector('textarea').select();}}
@@ -37,7 +69,14 @@ async function edit(item,student=''){
 }
 $('testPending').checked=params.get('pending')==='1';$('testNew').onclick=()=>edit(null);$('testReload').onclick=load;
 for(const id of ['testSearch','testFrom','testUntil','testHidden','testPending','testScoreOrder'])$(id).oninput=draw;
-$('testList').onclick=async e=>{const card=e.target.closest('[data-test]'),item=data?.items.find(r=>r.id===card?.dataset.test);if(!item)return;if(e.target.closest('[data-copy]')){await copyResult(item);return;}const entry=e.target.closest('[data-student]');if(entry)edit(item,entry.dataset.student);else if(e.target.closest('[data-edit]'))edit(item);
+$('testList').onclick=async e=>{const card=e.target.closest('[data-test]'),item=data?.items.find(r=>r.id===card?.dataset.test);if(!item)return;
+ const filter=e.target.closest('[data-filter]');
+ if(filter){
+  const type=filter.dataset.filter;
+  applyFilter(type,type==='student'?filter.textContent:item.className);
+  return;
+ }
+ if(e.target.closest('[data-copy]')){await copyResult(item);return;}const entry=e.target.closest('[data-student]');if(entry)edit(item,entry.dataset.student);else if(e.target.closest('[data-edit]'))edit(item);
  if(e.target.closest('[data-archive]')){if(!confirm(item.name+'を'+(item.archived?'再表示':'非表示')+'にしますか？記録は残ります。'))return;try{await Workspace.api('test_results_api.php',{action:'archive',key:item.key,id:item.id,version:item.version,archived:!item.archived});await load();}catch(err){$('testMessage').textContent=err.message;}}
 };StaffAuth.ready.then(()=>Workspace.ready).then(load);
 })();

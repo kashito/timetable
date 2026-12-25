@@ -7,7 +7,7 @@
   function capture(){
     const grid=document.getElementById('gridWrap');if(!grid)return null;
     const rect=grid.getBoundingClientRect(),head=document.getElementById('wholeTimeHeader');
-    const edge=Math.max(0,rect.top,head&&!head.hidden?head.getBoundingClientRect().bottom:0);
+    const edge=Math.max(0,rect.top,document.getElementById('generatorViewBar')?.getBoundingClientRect().bottom||0,head&&!head.hidden?head.getBoundingClientRect().bottom:0);
     const entries=[...grid.querySelectorAll(candidates)].filter(e=>{const r=e.getBoundingClientRect();return r.height>0&&r.width>0&&r.bottom>edge&&r.top<innerHeight;});
     const record=e=>({...ident(e),offset:e.getBoundingClientRect().top});
     const first=entries[0],date=dateKey(first&&ident(first).date);
@@ -44,7 +44,10 @@
     restore(position);frame=requestAnimationFrame(sync);[80,240,500,900,1400].forEach(ms=>timers.push(setTimeout(sync,ms)));
     timers.push(setTimeout(finish,1450));
   }
-  function scrollStart(){const grid=document.getElementById('gridWrap');if(grid&&grid.getBoundingClientRect().top<0)window.scrollTo({top:window.scrollY+grid.getBoundingClientRect().top,behavior:'instant'});}
+  function scrollStart(){
+    const grid=document.getElementById('gridWrap'),bottom=document.getElementById('generatorViewBar')?.getBoundingClientRect().bottom||0;
+    if(grid&&grid.getBoundingClientRect().top<bottom)window.scrollTo({top:window.scrollY+grid.getBoundingClientRect().top-bottom,behavior:'instant'});
+  }
   window.GeneratorView={capture,restore,hold,scrollStart};
   async function install(){
     await StaffAuth.ready;
@@ -83,13 +86,13 @@
       document.getElementById('generatorCompactFilters').textContent=filters.join(' ／ ')||'すべての予定';
       document.getElementById('generatorCompactStatus').textContent=document.getElementById('status')?.textContent||'';
     }
-    function syncTogglePosition(){
-      // Only the small toggle follows scrolling; the calendar toolbar keeps leaving the screen.
-      button.classList.toggle('generator-header-toggle-floating',bar.getBoundingClientRect().bottom<=0);
-    }
+    const menu=document.querySelector('body > .workspace-nav');
+    if(menu)menu.after(bar);
     function size(){
-      document.documentElement.style.setProperty('--generator-viewbar-height',bar.getBoundingClientRect().height+'px');
-      syncTogglePosition();
+      const root=document.documentElement;
+      root.style.setProperty('--generator-menu-height',(document.querySelector('body > .workspace-nav')?.getBoundingClientRect().height||0)+'px');
+      root.style.setProperty('--generator-viewbar-height',bar.getBoundingClientRect().height+'px');
+      window.dispatchEvent(new Event('generator-toolbar-resized'));
     }
     function apply(){
       document.documentElement.classList.toggle('generator-focused',collapsed);
@@ -101,13 +104,22 @@
       collapsed=!collapsed;try{localStorage.setItem(preference,collapsed?'1':'0');}catch(e){}
       apply();
       if(position?.anchor)restore(position,{initial:false});
-      syncTogglePosition();
     });
     document.addEventListener('change',summary);
     const status=document.getElementById('status');if(status)new MutationObserver(summary).observe(status,{childList:true,characterData:true,subtree:true});
-    window.addEventListener('scroll',syncTogglePosition,{passive:true});
-    window.addEventListener('resize',syncTogglePosition,{passive:true});
-    if(typeof ResizeObserver==='function')new ResizeObserver(size).observe(bar);
+    window.addEventListener('resize',size,{passive:true});
+    if(typeof ResizeObserver==='function'){
+      const observer=new ResizeObserver(size);observer.observe(bar);
+      const watchMenu=()=>{
+        const nav=document.querySelector('body > .workspace-nav');
+        if(!nav)return false;
+        observer.observe(nav);size();return true;
+      };
+      if(!watchMenu()){
+        const mounted=new MutationObserver(()=>{if(watchMenu())mounted.disconnect();});
+        mounted.observe(document.body,{childList:true});
+      }
+    }
     apply();
   }
   install().catch(error=>console.warn('上部メニューの表示設定を読み込めませんでした',error));

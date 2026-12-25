@@ -35,7 +35,15 @@ function ceClasses(){
 }
 function ceStudentMatches($r,$name,$school,$students,$directory){
  if($r['kind']==='school'&&(!$school||$r['schoolId']!==$school['id']))return false;
- $targets=$r['targetClasses']??[];if(!$targets)return true;if($name==='')return false;
+ $targets=$r['targetClasses']??[];
+ // The public board has a separate, unfiltered feed. A class-wide countdown
+ // needs a verified class match, or a matching school for a school event.
+ if(in_array($r['category']??'', ['test','exam','mock','event'],true)){
+  if($name===''||!is_array($targets))return false;
+  if(!$targets)return $r['kind']==='school'&&$school&&$r['schoolId']===$school['id'];
+  foreach($targets as $target)if(!is_string($target)||trim($target)==='')return false;
+ }
+ if(!$targets)return true;if($name==='')return false;
  $date=$r['startDate'];if(!empty($directory['hiddenStudents'][$name])&&$date>=($directory['hiddenStudentFrom'][$name]??date('Y-m-d')))return false;
  $targets=array_map(fn($c)=>ceClassName($c,$directory),$targets);$hidden=ceHiddenClasses($directory);
  foreach($students as $s){$c=ceClassName($s['クラス']??'',$directory);if(($s['生徒名']??'')!==$name||!in_array($c,$targets,true)||in_array($c,$hidden,true))continue;

@@ -3,20 +3,13 @@ let data={events:[],schools:[]},seq=0,queued=false,school='',studentName='',load
 try{school=student?'':sessionStorage.getItem('calendar.school')||'';}catch(e){}
 const bar=document.createElement('div');bar.className='ce-calendar-bar';bar.id='calendarEventBar';bar.innerHTML=`${student?'<span id="calendarStudentSchool">所属学校を確認中…</span>':'<label>学校行事 <select id="calendarSchoolFilter"><option value="">全校を表示</option></select></label>'}<a id="calendarNoticesListLink" href="notices.html">学校行事・塾のお知らせ一覧</a><button id="calendarNoticesRestore" type="button" hidden>非表示のお知らせを戻す</button><span id="calendarNoticeStatus" class="ce-sr-only" role="status"></span><button id="calendarEventsReload" type="button">再読み込み</button><span id="calendarEventsMessage" class="ce-calendar-message" role="status"></span>`;host.before(bar);
 const countdownTypes=['test','exam','mock','event'];
-const globalCountdowns=student?document.getElementById('studentGlobalCountdowns'):null;
-const countdownToday=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'});
-function renderGlobalCountdowns(){
- if(!globalCountdowns)return;
- const today=countdownToday(),list=data.events.filter(e=>e.kind==='notice'&&!e.targetClasses?.length&&countdownTypes.includes(e.category)&&e.startDate>=today)
-  .sort((a,b)=>a.startDate.localeCompare(b.startDate)||a.title.localeCompare(b.title,'ja'));
- globalCountdowns.hidden=!list.length;
- const html=list.map(e=>{
-  const days=Math.round((Date.parse(e.startDate+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000);
-  return `<a href="notices.html?id=${encodeURIComponent(e.id)}"><span>${esc(e.title)}<small>${esc(e.startDate.replaceAll('-','/'))}</small></span><strong>${days?'あと '+days+' 日':'本日'}</strong></a>`;
- }).join('');
- if(globalCountdowns.innerHTML!==html)globalCountdowns.innerHTML=html;
+// The personal API checks membership. Also reject untargeted events in stale feeds.
+function personalEvent(r){
+ if(!student||!countdownTypes.includes(r.category))return true;
+ if(!studentName||studentName!==window.StudentSchedule?.getStudentName())return false;
+ if(r.kind==='school')return !!data.studentSchool?.id&&r.schoolId===data.studentSchool.id;
+ return r.kind==='notice'&&Array.isArray(r.targetClasses)&&r.targetClasses.length>0&&r.targetClasses.every(t=>typeof t==='string'&&t.trim());
 }
-if(globalCountdowns){setInterval(renderGlobalCountdowns,30000);window.addEventListener('focus',renderGlobalCountdowns);}
 // Preferences apply only to these timetable cards, never to the notice list or published data.
 const noticeStoragePrefix='timetable.hiddenAnnouncements.v1:';
 const noticeMemory=new Map();
@@ -43,12 +36,12 @@ function dayItem(r,date){
  return hideable(r)?`<span class="ce-announcement-card">${anchor}<button type="button" class="ce-announcement-hide" data-hide-announcement="${esc(r.id)}" aria-label="この情報を表示しない：${esc(r.title)}">この情報を表示しない</button></span>`:anchor;
 }
 function decorate(){
- renderGlobalCountdowns();
+ const visibleEvents=student?data.events.filter(personalEvent):data.events;
  const hidden=hiddenNotices();
  restore.hidden=!hidden.size;
  host.querySelectorAll('[data-calendar-date]').forEach(el=>{
   const date=el.dataset.calendarDate.replaceAll('/','-');
-  const events=data.events.filter(r=>!(hideable(r)&&hidden.has(r.id))&&(r.startDate<=date||(countdownTypes.includes(r.category)&&(student||Math.round((Date.parse(r.startDate+'T00:00:00Z')-Date.parse(date+'T00:00:00Z'))/86400000)<=14)))&&date<=r.endDate&&(!school||student||r.kind==='notice'||r.schoolId===school));
+  const events=visibleEvents.filter(r=>!(hideable(r)&&hidden.has(r.id))&&(r.startDate<=date||(countdownTypes.includes(r.category)&&(student||Math.round((Date.parse(r.startDate+'T00:00:00Z')-Date.parse(date+'T00:00:00Z'))/86400000)<=14)))&&date<=r.endDate&&(!school||student||r.kind==='notice'||r.schoolId===school));
   const preview=[...new Map([...events.filter(r=>r.kind==='school').slice(0,1),...events.filter(r=>r.kind==='notice').slice(0,1),...events].map(r=>[r.id,r])).values()].slice(0,student||el.dataset.calendarFull==='1'?events.length:2);
   const label=el.parentElement.querySelector('.whole-day-events-label');
   if(label){const text='学校行事・お知らせ '+events.length+'件';if(label.textContent!==text)label.textContent=text;}

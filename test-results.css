@@ -7,3 +7,10 @@
 .test-score-order{display:flex;gap:8px;align-items:center;margin:14px 0}.test-score-order select{padding:8px;border:1px solid #bdced7;border-radius:6px}
 .test-score-input{grid-template-columns:minmax(100px,1fr) 140px 180px}.test-score-input>label{flex-direction:column;align-items:stretch;gap:4px;white-space:normal;font-size:12px}.test-score-input input{width:100%;font-size:16px}.test-score-input select{width:100%}
 @media(max-width:520px){.test-score-input{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+
+.test-filter-name{font:inherit;font-weight:700;color:#145981;background:transparent;border:0;cursor:pointer;text-decoration:underline;text-decoration-color:#88b5cd;text-underline-offset:3px;padding:5px 0;text-align:left;overflow-wrap:anywhere}
+.test-filter-name:hover,.test-filter-name:focus-visible{color:#003b5b;text-decoration-color:currentColor}
+.test-score>span{min-width:0}
+#testSelections:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+#testSelections button{white-space:normal;overflow-wrap:anywhere;background:#e7f3fa;color:#113e5f;border-radius:20px}
+@media(max-width:600px){.test-filter-name{min-height:40px}.test-score{gap:6px;flex-wrap:wrap}}

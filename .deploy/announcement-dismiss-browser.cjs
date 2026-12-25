@@ -8,7 +8,7 @@ test('お知らせを時間割だけで非表示にする（PC・スマホ）',a
  const events=[
   {id:notice,title:'12月24日（木）より冬期講習時間割',kind:'notice',category:'announcement',body:'各自の予定表をご確認ください。',startDate:'2026-12-24',endDate:'2026-12-25',targetClasses:[]},
   {id:'b'.repeat(24),title:'別のお知らせ',kind:'notice',category:'announcement',body:'',startDate:'2026-12-24',endDate:'2026-12-24',targetClasses:[]},
-  {id:'c'.repeat(24),title:'模試のお知らせ',kind:'notice',category:'mock',body:'',startDate:'2026-12-24',endDate:'2026-12-24',targetClasses:[]},
+  {id:'c'.repeat(24),title:'模試のお知らせ',kind:'notice',category:'mock',body:'',startDate:'2026-12-24',endDate:'2026-12-24',targetClasses:['対象クラス']},
  ];
  let writes=0;
  const schedule=(student)=>`<!doctype html><html lang="ja"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="calendar-events.css"><body>
