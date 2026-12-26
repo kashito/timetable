@@ -37,7 +37,18 @@ if($action==='login'||$action==='setup'){
   session_regenerate_id(true);$_SESSION['staffId']=$id;$_SESSION['staffVersion']=$accounts[$id]['version'];$_SESSION['loginAt']=$now;$_SESSION['csrf']=bin2hex(random_bytes(32));
   authOut(['user'=>staffCurrent(),'csrf'=>$_SESSION['csrf']]);
 }
-if($action==='logout'){$_SESSION=[];session_regenerate_id(true);authOut([]);}
+if($action==='logout'){
+  if(isset($_SESSION['libraryLogin'])){
+    require_once __DIR__.'/library_store.php';
+    $file=__DIR__.'/data/library_access.php';
+    $entries=readJsonStrict($file);
+    foreach($entries as $key=>$entry){
+      if($entry['login']===$_SESSION['libraryLogin'])unset($entries[$key]);
+    }
+    if(!saveLibraryGrants($entries))staffFail('教材ログアウトに失敗しました。再試行してください。',503);
+  }
+  $_SESSION=[];session_regenerate_id(true);authOut([]);
+}
 $user=staffRequire();
 if($action==='password'){
   $old=(string)($in['oldPassword']??'');$pass=(string)($in['password']??'');

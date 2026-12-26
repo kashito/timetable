@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>教材ライブラリ</title>
+<script src="staff-auth.js" data-staff="required"></script>
+</head><body>
+<p role="status">時間割のログインを確認しています…</p>
+<a href="teacher2026summer.html">時間割に戻る</a>
+<script>
+StaffAuth.ready.then(async ({user})=>{
+  if(!user || user.mustChange)return;
+  const library='https://shigakukan-kyozai-library.kashito.chatgpt.site';
+  const state=new URLSearchParams(location.search).get('state');
+  if(!state){location.replace(library+'/api/staff/start');return;}
+  const response=await fetch('library_access.php',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'issue',state})
+  });
+  const data=await response.json();
+  if(!response.ok||!data.code)throw Error(data.error||'連携できませんでした');
+  location.replace(library+'/staff/finish#'+new URLSearchParams({code:data.code}));
+}).catch(error=>{document.querySelector('[role=status]').textContent=error.message+'　時間割から再度開いてください。';});
+</script></body></html>
