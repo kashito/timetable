@@ -16,6 +16,8 @@ const {boundary}=require('./homework-detail-browser.cjs');
      await page.waitForFunction(()=>window.Generator?.rows().length>0 && document.querySelector('#generatorHeaderToggle'));
     };
     await open();
+    const dates=page.locator('#generatorViewBar #historyControls');
+    const jump=dates.locator('#historyJump');
     const toggle=page.locator('#generatorHeaderToggle'), settings=page.locator('.confirmed-date-bar');
     const nav=page.locator('#generatorDateNavigation'),grid=page.locator('#gridWrap');
     const press=target=>mobile?target.tap():target.click();
@@ -55,6 +57,34 @@ const {boundary}=require('./homework-detail-browser.cjs');
     assert.equal(await settings.isVisible(),false);
     await press(toggle);
     assert(await settings.isVisible());assert(await nav.isVisible());assert(await grid.isVisible());
+    await page.setViewportSize(mobile?{width:390,height:844}:{width:1440,height:900});
+    await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
+    await pinned();
+    const checkDates=async()=>{
+     for(const id of ['historyEarlier','historyToday','historyJump','dayCompare summary']){
+      const item=await page.locator('#'+id).boundingBox();
+      assert(item&&item.y>=0&&item.y+item.height<=(mobile?844:900)&&item.x>=0&&item.x+item.width<=(mobile?390:1440),id);
+     }
+    };
+    await checkDates();
+    await press(toggle);await checkDates();
+    await press(dates.locator('#historyEarlier'));
+    assert.equal(await page.locator('.generator-day-label').first().getAttribute('data-view-date'),'2026/09/30');
+    await jump.fill('2026-12-29');
+    await page.locator('#whole-day-2026-12-29').waitFor();
+    await press(dates.locator('#historyToday'));
+    await page.locator('#whole-day-2026-10-07').waitFor();
+    await press(page.locator('#dayCompare summary'));
+    await page.locator('#compareFrom').fill('2026-10-06');
+    await page.locator('#compareTo').fill('2026-10-07');
+    await press(page.locator('#compareShow'));
+    assert.deepEqual(await page.locator('.generator-day-label').evaluateAll(els=>els.map(e=>e.dataset.viewDate)),['2026/10/06','2026/10/07']);
+    await press(page.locator('#compareCopy'));
+    assert.equal(await page.locator('#weekCopyFrom').inputValue(),'2026-10-06');
+    assert.equal(await page.locator('#weekCopyTo').inputValue(),'2026-10-07');
+    await press(page.locator('#weekCopyClose'));
+    await press(page.locator('#compareEnd'));
+    assert.equal(await page.locator('.generator-day-label').count(),7);
     assert.deepEqual(posts,[]);assert.deepEqual(errors,[]);
     console.log(mobile?'PASS mobile: reachable, collapse, restore, reload persistence':'PASS desktop: reachable, collapse, restore, reload persistence');
    }finally{await context.close();}

@@ -1,4 +1,63 @@
-#dayCompare{padding:5px 10px;background:#f1f7ff;color:#17354d;border-top:1px solid #d5e2ec}#dayCompare summary{cursor:pointer;font-size:13px;font-weight:700}.dc-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:end;padding:8px 0}.dc-tools label{display:flex;flex-direction:column;font-size:12px;gap:4px}.dc-tools input{padding:5px;border:1px solid #b9cad8;border-radius:5px;font:inherit}#compareMessage{font-size:12px}.dc-tools [hidden]{display:none!important}
+#dayCompare{min-width:0;font:600 13px/1.45 system-ui}
+#dayCompare summary{
+ display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;list-style:none;
+ color:#eef8ff;background:#244662;border:1px solid #63849e;border-radius:8px;padding:7px 12px;white-space:nowrap;
+}
+#dayCompare summary::-webkit-details-marker{display:none}
+#dayCompare summary::after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);margin-left:4px}
+#dayCompare[open] summary::after{transform:translateY(2px) rotate(225deg)}
+#dayCompare summary:hover,#dayCompare[open] summary{background:#315575;border-color:#9cc7e3}
+#dayCompare .dc-tools{
+ display:flex;align-items:center;flex-wrap:wrap;gap:10px 22px;
+ padding:12px 16px;margin-top:10px;border-radius:10px;background:#f2f7fc;color:#16364e;
+}
+#dayCompare:not([open]) .dc-tools{display:none}
+#dayCompare .dc-dates,#dayCompare .dc-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#dayCompare .dc-dates{gap:22px}
+#dayCompare .dc-dates label{flex:1}
+#dayCompare .dc-tools{justify-content:space-between}
+#dayCompare .dc-actions{gap:12px}
+#dayCompare .dc-dates label{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 8px;min-width:0}
+#dayCompare .dc-weekday{grid-area:1/2;color:#315e80;font-weight:700;text-align:right}
+#dayCompare input[type=date]{grid-column:1/-1;width:100%;min-width:146px;height:37px;border-radius:6px;border:1px solid #a6bdcf;background:#fff;padding:4px 8px;color:#15334e;font:600 14px system-ui}
+#dayCompare .dc-empty{display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+#dayCompare input[type=checkbox]{margin:0;width:17px;height:17px;accent-color:#126b78}
+#dayCompare button{color:#16364e;border-color:#adbfce;padding:8px 12px;min-height:38px;font:700 13px system-ui}
+#dayCompare #compareShow{color:#fff;background:#156989;border-color:#156989}
+#dayCompare #compareCopy:enabled{background:#e1f3f0;border-color:#86c4bc;color:#105950}
+#dayCompare button:enabled:hover{filter:brightness(.95)}
+#dayCompare button:disabled{color:#667786;background:#e5ecf2;border-color:#d2dce7;cursor:not-allowed;opacity:1}
+#dayCompare [hidden],#compareMessage:empty{display:none!important}
+#compareMessage{flex-basis:100%;font-weight:500;font-size:12px}
+@media(min-width:1170px){
+ #dayCompare .dc-dates label{display:flex;gap:8px;white-space:nowrap}
+ #dayCompare .dc-tools{justify-content:space-between}
+ #dayCompare .dc-weekday{display:inline-grid;place-items:center;border-radius:5px;background:#dceaf4;min-width:25px;height:26px}
+ #dayCompare .dc-dates input{width:148px}
+ #dayCompare .dc-weekday{margin-left:-4px}
+}
+@media(max-width:1169px){
+ #dayCompare .dc-tools{gap:10px 18px}
+ #dayCompare .dc-actions{gap:8px}
+ #dayCompare .dc-dates{gap:12px}
+}
+@media(max-width:700px){
+ #dayCompare summary{min-height:39px}
+ #dayCompare .dc-tools{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;padding:10px;margin-top:0;border-radius:8px}
+ #dayCompare .dc-dates,#dayCompare .dc-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ #dayCompare .dc-dates label{font-size:12px;gap:4px}
+ #dayCompare input[type=date]{min-width:0;padding:4px;font-size:13px;height:40px}
+ #dayCompare button{padding:5px 6px;min-height:40px;font-size:12px}
+ #dayCompare .dc-actions #compareCopy{grid-column:2;grid-row:1}
+ #dayCompare .dc-empty{min-height:34px;justify-content:center;font-size:12px}
+ #compareMessage{line-height:1.45}
+}
+@media(max-width:365px){
+ #dayCompare .dc-tools{padding:8px}
+ #dayCompare .dc-dates label{font-size:11px}
+ #dayCompare button{font-size:11px;padding-inline:3px}
+}
+
 .generator-linked-track{height:66px;min-width:0;position:relative}#grid .generator-linked-card{position:absolute;z-index:5;height:60px;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:18px 14px 14px;margin:0;padding:5px 9px;max-width:none;overflow:hidden}#grid .generator-linked-card>strong{grid-column:1;grid-row:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#grid .generator-linked-card>div:not(.lesson-list-actions){grid-column:1;grid-row:2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#grid .generator-linked-card>div.lesson-meta{display:block;grid-column:1;grid-row:3;margin:0;font-size:11px;line-height:14px;color:#475569}#grid .generator-linked-card>.lesson-list-actions{position:static;grid-column:2;grid-row:1/3;display:flex;gap:5px;margin:0;align-items:center}#grid .generator-linked-card .lesson-list-actions button{min-width:28px;width:28px;height:28px;overflow:hidden;color:transparent;font-size:0;padding:0;position:relative}#grid .generator-linked-card [data-lesson-action=fixed]::after{content:'🔓';font-size:16px;color:#34495d}#grid .generator-linked-card [data-lesson-action=fixed][aria-pressed=true]::after{content:'🔒'}#grid .generator-linked-card [data-lesson-action=ready]::after{content:'○';font-size:16px;color:#34495d}#grid .generator-linked-card [data-lesson-action=ready][aria-pressed=true]::after{content:'✓';color:#16814d}#grid .generator-linked-track~.add-cell{min-height:20px;height:20px;font-size:11px}
 
 #grid .generator-linked-card [data-lesson-action]::before{display:none!important}.dc-tools .dc-empty{flex-direction:row;align-items:center}.dc-empty input{width:auto}.dc-active #grid .generator-day-note,.dc-active #grid .generator-day-note-status,.dc-active #grid .copy-prev-week{display:none}.dc-active #grid .lane-label:not(.generator-day-label){min-height:120px}.dc-active #grid .generator-slot{min-height:120px}.dc-active #grid .generator-linked-card{top:12px}.dc-active #grid .generator-linked-track{height:74px}

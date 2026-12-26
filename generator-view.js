@@ -55,14 +55,22 @@
     const grid=document.getElementById('gridWrap');
     if(!grid||document.getElementById('generatorViewBar'))return;
     const bar=document.createElement('div');bar.id='generatorViewBar';
-    bar.innerHTML='<div class="generator-view-summary"><strong>コマ生成</strong><span id="generatorCompactFilters"></span><span id="generatorCompactStatus" role="status"></span></div><div class="generator-view-actions"><a id="generatorWholeScheduleLink" href="teacher2026summer.html">全体時間割</a><button id="generatorHeaderToggle" type="button" aria-expanded="true">上部を折りたたむ</button></div><div id="generatorDateNavigation" role="group" aria-label="カレンダーの表示日付"></div>';
+    bar.innerHTML=`
+      <div class="generator-view-summary"><strong>コマ生成</strong>
+        <span id="generatorCompactFilters"></span><span id="generatorCompactStatus" role="status"></span>
+      </div>
+      <div id="generatorDateNavigation" role="group" aria-label="カレンダーの表示日付"></div>
+      <div class="generator-view-actions">
+        <a id="generatorWholeScheduleLink" href="teacher2026summer.html">全体時間割</a>
+        <button id="generatorHeaderToggle" type="button" aria-expanded="true">上部を折りたたむ</button>
+      </div>`;
     document.body.prepend(bar);
     const dateNavigation=document.getElementById('generatorDateNavigation');
     function mountHistory(){
       const historyControls=document.getElementById('historyControls');
       if(!historyControls)return false;
       // Keep the existing controls and handlers outside the collapsible main area.
-      dateNavigation.appendChild(historyControls);
+      dateNavigation.prepend(historyControls);
       document.getElementById('historyEarlier').textContent='← 前の7日';
       return true;
     }

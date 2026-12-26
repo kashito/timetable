@@ -1,26 +1,83 @@
-#generatorViewBar{flex-wrap:wrap}
-#generatorDateNavigation{flex:0 0 100%;min-width:0}
-#generatorDateNavigation .history-controls{margin:0;padding:0;border:0;border-radius:0;background:transparent;color:#fff;gap:6px}
-#generatorDateNavigation .history-controls button{flex:none;white-space:nowrap;min-height:34px;padding:6px 9px}
-#generatorDateNavigation .history-controls label{display:flex;align-items:center;gap:6px;min-width:0}
-#generatorDateNavigation .history-controls input{min-width:0;height:34px;padding:5px 8px;font:inherit}
-#generatorDateNavigation .history-label{color:#d5e8f5;font-size:12px}
-#generatorDateNavigation :is(button,input):focus-visible{outline:3px solid #fbbf24;outline-offset:2px}
-@media(max-width:640px){
- #generatorDateNavigation .history-controls{font-size:12px}
- #generatorDateNavigation .history-controls label{order:1;flex:1 0 100%}
- #generatorDateNavigation .history-controls input{flex:1}
- #generatorDateNavigation .history-label{width:auto;flex:1 1 110px;text-align:right;font-size:11px}
+/* Keep the date controls in the sticky header, independent of the settings toggle. */
+body:has(#gridWrap) #generatorViewBar{
+ display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"summary dates actions";
+ align-items:center;gap:10px 18px;padding:10px 16px;
+}
+#generatorViewBar .generator-view-summary{grid-area:summary;gap:2px 12px;align-content:center}
+#generatorViewBar .generator-view-summary strong{font-size:17px}
+#generatorViewBar .generator-view-actions{grid-area:actions}
+#generatorViewBar :is(#generatorCompactFilters,#generatorCompactStatus){
+ max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#d5e7f6;
+}
+#generatorDateNavigation{grid-area:dates;display:flex;align-items:center;min-width:0;gap:14px}
+#generatorDateNavigation .history-controls{
+ display:flex;align-items:center;flex-wrap:nowrap;gap:7px;margin:0;padding:0;
+ border:0;border-radius:0;background:transparent;color:white;font:600 13px system-ui;
+}
+#generatorDateNavigation .history-controls button{white-space:nowrap;padding:6px 10px;color:#193953}
+#generatorDateNavigation .history-controls label{display:flex;gap:8px;align-items:center;white-space:nowrap;min-width:0}
+#generatorDateNavigation .history-controls input{width:145px;height:36px;padding:5px 8px;font:inherit}
+#generatorDateNavigation .history-label{width:auto;white-space:nowrap;color:#c8dced;font-size:12px;font-weight:500}
+#generatorDateNavigation :is(button,input,summary):focus-visible{outline:3px solid #fbbf24;outline-offset:2px}
+#generatorDateNavigation :is(.history-controls button,summary){min-height:36px}
+#generatorDateNavigation .history-controls button:hover{background:#e5f5fd}
+/* Native disclosure remains keyboard accessible; open controls use the full width. */
+@supports selector(details::details-content){
+@media(min-width:701px){
+ body #generatorViewBar #generatorDateNavigation,#generatorViewBar #dayCompare{display:contents}
+ #dayCompare::details-content{display:contents}
+ #dayCompare:not([open])::details-content{display:none}
+ body:has(#gridWrap) #generatorViewBar{grid-template-columns:minmax(0,1fr) auto auto auto;grid-template-areas:"summary dates compare actions"}
+ #generatorViewBar #historyControls{grid-area:dates}
+ #generatorViewBar #dayCompare summary{grid-area:compare}
+ #generatorViewBar #dayCompare[open] .dc-tools{grid-area:2/1/3/-1;margin-top:0}
+}
+@media(min-width:701px) and (max-width:1260px){
+ body:has(#gridWrap) #generatorViewBar{
+  grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"summary actions" "dates compare";gap:8px;
+ }
+ #generatorViewBar #dayCompare[open] .dc-tools{grid-row:3}
+}
+}
+@supports not selector(details::details-content){
+ body:has(#gridWrap) #generatorViewBar{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"summary actions" "dates dates"}
+ #generatorDateNavigation{flex-wrap:wrap}
+}
+@media(max-width:830px){
+ #generatorDateNavigation .history-controls{gap:4px}
+ #generatorDateNavigation .history-label{display:none}
+}
+@media(max-width:700px){
+ body:has(#gridWrap) #generatorViewBar{grid-template-columns:minmax(0,1fr) auto;padding:8px;grid-template-areas:"summary actions" "dates dates"}
+ #generatorViewBar .generator-view-summary strong{font-size:14px}
+ #generatorViewBar .generator-view-summary>span{display:block;font-size:11px}
+ #generatorViewBar :is(#generatorWholeScheduleLink,#generatorHeaderToggle){font-size:12px;padding:7px 8px;min-height:38px}
+ #generatorDateNavigation{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+ #generatorDateNavigation .history-controls{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:6px;font-size:12px}
+ #generatorDateNavigation .history-controls button{padding:5px 7px;min-height:40px}
+ #generatorDateNavigation .history-controls label{gap:0;font-size:0}
+ #generatorViewBar .generator-view-summary{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+ #generatorViewBar .generator-view-summary>span:empty{display:none}
+ #generatorDateNavigation #historyControls{position:sticky;top:-8px;background:#18314b;z-index:2;box-shadow:0 0 0 5px #18314b}
+ #generatorDateNavigation .history-controls input{min-width:0;width:100%;height:40px;font-size:13px}
+
+}
+@media(max-width:380px){
+ #generatorViewBar .generator-view-actions{gap:4px}
+ #generatorViewBar :is(#generatorWholeScheduleLink,#generatorHeaderToggle){padding:6px;font-size:11px}
+ #generatorDateNavigation .history-controls button{padding-inline:4px}
+ #generatorDateNavigation .history-controls input{padding-inline:3px;font-size:12px}
 }
 
-
+#generatorRefreshWarning{position:sticky;left:0;width:fit-content;max-width:100%;padding:8px 12px;background:#fff1d5;color:#813900;font-weight:700}
+#generatorRefreshWarning button{margin-left:8px}
 #gridWrap .generator-grid>.lane-label{min-width:0;overflow:hidden;box-sizing:border-box}
 #gridWrap .sticky-date-box{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
 #gridWrap .sticky-date-box :is(button,textarea,.ce-day-events,.date-fixed-status){max-width:100%;min-width:0;box-sizing:border-box;overflow-wrap:anywhere}
 #gridWrap .sticky-date-box>button,#gridWrap .date-fixed-controls button{width:100%;white-space:normal;font-size:11px;padding:5px 3px}
 #gridWrap .sticky-date-box .ce-day-events a{white-space:normal;display:block;overflow-wrap:anywhere}
 #gridWrap .generator-date-head{width:100%;min-width:0}#gridWrap .generator-date-head>.sticky-date{text-align:left;padding:4px 2px;font-size:13px}
-#dayCompare .dc-weekday{font-size:13px;font-weight:700;color:#28577a}
+
 
 
 html.generator-focused body.workspace-admin #generatorViewBar{top:0}

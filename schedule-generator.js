@@ -143,6 +143,8 @@ function normalize(r){
   };
 }
 function applyEdits(){
+  scheduleRevision++;
+  lastScheduleSnapshot=null;
   const baseExcel=excelRows.map((row,index)=>{
     const key=sourceKey(row,index);
     const edited=edits[key];
@@ -1278,53 +1280,125 @@ function applyGeneratorDisplay(state){
  if(Number.isInteger(state.visibleDays)&&state.visibleDays>=7&&state.visibleDays<=700){
   visibleStart=HistoryWindow.start().replaceAll('-','/');visibleDays=state.visibleDays;
  }
+ restoreDisplayFilters(state.filters);
+ for(const pair of Array.isArray(state.rooms)?state.rooms:[])if(Array.isArray(pair)&&typeof pair[0]==='string'&&typeof pair[1]==='boolean')generatorMobileRoomStates.set(pair[0],pair[1]);
+ window.DayCompare?.restore?.(state.compare);
+}
+function restoreDisplayFilters(filters){
  for(const id of generatorDisplayFilters){
-  const el=$(id),selected=state.filters?.[id];
+  const el=$(id),selected=filters?.[id];
   if(!el||typeof selected!=='string')continue;
   // A filter can lose its last matching row during the deletion; keep the selection.
   if(selected&&!Array.from(el.options).some(o=>o.value===selected))el.add(new Option(selected==='__UNSET__'?'未設定':selected,selected));
   el.value=selected;
  }
- for(const pair of Array.isArray(state.rooms)?state.rooms:[])if(Array.isArray(pair)&&typeof pair[0]==='string'&&typeof pair[1]==='boolean')generatorMobileRoomStates.set(pair[0],pair[1]);
- window.DayCompare?.restore?.(state.compare);
+}
+// A new render alone cannot refresh allRows when a tab regains focus.
+// Never replace confirmed server rows with a template after a failed request.
+let scheduleRevision=0,loadSequence=0,loadingSchedule=0,lastScheduleSnapshot=null;
+let refreshPending=false,refreshInFlight=false,refreshTimer;
+function showScheduleWarning(){
+  if($('generatorRefreshWarning'))return;
+  const warning=document.createElement('div');
+  warning.id='generatorRefreshWarning';
+  warning.setAttribute('role','alert');
+  warning.textContent='最新の時間割を取得できません。追加・変更の前に再取得してください。';
+  const retry=document.createElement('button');
+  retry.type='button';retry.textContent='再取得';
+  retry.onclick=()=>scheduleLoaded?requestScheduleRefresh():load();
+  warning.append(retry);
+  $('gridWrap').prepend(warning);
+}
+function editingSchedule(){
+  return !$('modal').classList.contains('hidden')||draggedSourceKey||
+    document.querySelector('dialog[open],.is-resizing,.is-resize-saving,.generator-day-note:focus')||
+    [...document.querySelectorAll('.generator-day-note-status')].some(el=>['未保存','保存失敗'].includes(el.textContent));
+}
+function requestScheduleRefresh(){
+  refreshPending=true;
+  clearTimeout(refreshTimer);
+  refreshTimer=setTimeout(refreshOnReturn,150);
+}
+async function refreshOnReturn(){
+  if(!refreshPending||document.hidden||refreshInFlight||loadingSchedule)return;
+  if(!scheduleLoaded){refreshPending=false;await load();return;}
+  if(editingSchedule()){refreshTimer=setTimeout(refreshOnReturn,1000);return;}
+  refreshPending=false;
+  refreshInFlight=true;
+  const revision=scheduleRevision,seq=loadSequence;
+  try{
+    const previousGroups=JSON.stringify(window.LessonGroups?.groups);
+    const [snapshot,groups]=await Promise.all([readServerSchedule(),window.LessonGroups?.refresh()]);
+    if(seq!==loadSequence||revision!==scheduleRevision)return;
+    if(document.hidden||editingSchedule()){requestScheduleRefresh();return;}
+    if(!snapshot)throw Error('授業を取得できません。');
+    const signature=JSON.stringify(snapshot);
+    if(signature===lastScheduleSnapshot&&previousGroups===JSON.stringify(groups)){
+      $('generatorRefreshWarning')?.remove();
+      return;
+    }
+    const filters=Object.fromEntries(generatorDisplayFilters.map(id=>[id,$(id)?.value||'']));
+    setServerSchedule(snapshot,signature);
+    refreshChoices();
+    window.GeneratorExtras?.refresh();
+    restoreDisplayFilters(filters);
+    render();
+    $('generatorRefreshWarning')?.remove();
+  }catch(error){
+    if(seq===loadSequence&&revision===scheduleRevision)showScheduleWarning();
+  }finally{
+    refreshInFlight=false;
+    if(refreshPending)requestScheduleRefresh();
+  }
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)requestScheduleRefresh();});
+window.addEventListener('focus',requestScheduleRefresh);
+window.addEventListener('online',requestScheduleRefresh);
+window.addEventListener('storage',event=>{
+  if(event.key==='teacher-open-slots-saved'&&!document.hidden)requestScheduleRefresh();
+});
+async function readServerSchedule(){
+ const response=await fetch('data_api.php?v='+Date.now(),{cache:'no-store'});
+ if(!response.ok)throw Error('時間割の取得に失敗しました。');
+ const result=await response.json();
+ if(!result?.ok)throw Error(result?.error||'最新の時間割を確認できません。');
+ if(result.initialized===false&&!scheduleLoaded)return null;
+ if(!result.initialized||!Array.isArray(result.schedule))throw Error('時間割の形式を確認できません。');
+ return result;
+}
+function setServerSchedule(dj,signature=JSON.stringify(dj)){
+ // Keep both editing bases so a later applyEdits also includes server additions.
+  excelRows=dj.schedule.filter(r=>!String(r._sourceKey||'').startsWith('ADD:')).map(normalize);
+  addedRows=dj.schedule.filter(r=>String(r._sourceKey||'').startsWith('ADD:')).map(normalize);
+  edits={};
+  applyEdits();
+  if(Array.isArray(dj.students)){
+    studentRows=dj.students.map(normalizeStudentRow).filter(r=>r['クラス']);
+  }
+  lastScheduleSnapshot=signature;
 }
 async function load(){
+  const seq=++loadSequence,revision=scheduleRevision;
+  loadingSchedule++;
   try{
     window.LessonTransferList?.list().catch(()=>{});
-    const dataRequest=fetch('data_api.php?v='+Date.now(),{cache:'no-store'}).catch(()=>null);
-    await Promise.all([window.LessonGroups?.ready,loadLessonVisibility(),window.Workspace?.refresh(),window.SchoolHolidays?.load()]);
-    const dr=await dataRequest;
-    let loadedFromServer=false;
-    if(dr&&dr.ok){
-      const dj=await dr.json();
-      if(dj&&dj.ok&&dj.initialized&&Array.isArray(dj.schedule)){
-        // サーバーの現在データを編集用の基底にも保持する。
-        // これを allRows だけに入れると、ドラッグ/編集後の applyEdits() で全件が空になるため。
-        excelRows=dj.schedule.filter(r=>!String(r._sourceKey||'').startsWith('ADD:')).map(normalize);
-        addedRows=dj.schedule.filter(r=>String(r._sourceKey||'').startsWith('ADD:')).map(normalize);
-        edits={};
-        applyEdits();
-        if(Array.isArray(dj.students)){
-          studentRows=dj.students.map(normalizeStudentRow).filter(r=>r['クラス']);
-        }
-        loadedFromServer=true;
-      }
-    }
-
-    if(!loadedFromServer){
+    const [snapshot]=await Promise.all([readServerSchedule(),window.LessonGroups?.ready?.catch(()=>window.LessonGroups.refresh()),loadLessonVisibility(),window.Workspace?.refresh(),window.SchoolHolidays?.load()]);
+    if(seq!==loadSequence||revision!==scheduleRevision)return;
+    if(snapshot){
+      setServerSchedule(snapshot);
+    }else{
       // 初期化前の環境だけ従来方式(schedule.xlsx + added/edited)へフォールバック。
       await loadExcelTemplate();
       await loadStudentMaster(baseWorkbook);
       const ar=await fetch('lesson_add_api.php?v='+Date.now(),{cache:'no-store'});
+      if(!ar.ok)throw Error('追加授業の取得に失敗しました。');
+      const j=await ar.json();
+      if(seq!==loadSequence||revision!==scheduleRevision)return;
+      if(!j.ok||!Array.isArray(j.rows))throw Error('追加授業の形式を確認できません。');
       const ws=baseWorkbook.Sheets[baseSheetName];
       excelRows=XLSX.utils.sheet_to_json(ws,{defval:''}).map(normalize);
-      addedRows=[];
-      edits={};
-      if(ar&&ar.ok){
-        const j=await ar.json();
-        if(j.ok&&Array.isArray(j.rows)) addedRows=j.rows.map(normalize);
-        if(j.ok&&j.edits&&typeof j.edits==='object') edits=j.edits;
-      }
+      addedRows=j.rows.map(normalize);
+      edits=j.edits&&typeof j.edits==='object'?j.edits:{};
       applyEdits();
     }
 
@@ -1334,6 +1408,7 @@ async function load(){
     applyGeneratorDisplay(returned?.generator);
     $('excelIoStatus').textContent='最新の授業を表示しています。';
     scheduleLoaded=true;render({position:returned?.position});
+    $('generatorRefreshWarning')?.remove();
     if(returned){window.GeneratorView?.hold?.(returned.position);window.GroupScheduleActions?.finishGeneratorDeleteView?.();}
     const linkedDate=new URLSearchParams(location.search).get('linkedDate');
     if(linkedDate&&/^\d{4}-\d{2}-\d{2}$/.test(linkedDate)&&!new URLSearchParams(location.search).has('openSource')&&!window.__generatorLinkedDate){
@@ -1344,7 +1419,12 @@ async function load(){
     if(openSource&&!window.__generatorOpenedSource){const target=allRows.find(r=>r._sourceKey===openSource);window.__generatorOpenedSource=true;if(target){await openEditModal(target);}else{$('status').textContent='対象のコマが見つかりません。削除・変更された可能性があります。別のコマへは移動していません。';}}
   }catch(e){
     console.error(e);
+    if(seq!==loadSequence||revision!==scheduleRevision)return;
+    showScheduleWarning();
     $('status').textContent='読込エラー：'+e.message;
+  }finally{
+    loadingSchedule--;
+    if(refreshPending&&!loadingSchedule)requestScheduleRefresh();
   }
 }
 
