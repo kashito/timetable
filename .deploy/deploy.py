@@ -266,7 +266,12 @@ def parse_changes(raw, manifest, *, verified_root=False):
     for line in raw.decode('utf-8').splitlines():
         if not line:
             continue
-        require(len(line) > 12 and line[11] == '|', 'Unexpected rsync output; refusing deployment')
+        if len(line) <= 12 or line[11] != '|':
+            # Report only the type of diagnostic, never remote paths or content.
+            kind = next((prefix for prefix in ('created directory ', 'sending incremental file list',
+                'sent ', 'total size is ', 'sending file list', 'building file list', 'WARNING: ',
+                'rsync: ', 'receiving incremental file list') if line.startswith(prefix)), 'unknown')
+            raise RuntimeError('Unexpected rsync output; refusing deployment: ' + kind + ' length=' + str(len(line)))
         code, path = line[:11], line[12:]
         require(not code.startswith('*'), 'Deletion is prohibited')
         # Some sender/server combinations itemize the transfer root itself.
