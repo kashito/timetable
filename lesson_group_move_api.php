@@ -36,19 +36,48 @@ foreach(readJsonStrict($dir.'/staff_accounts.php') as $a)if(!empty($a['active'])
 if($teacher!==''&&!isset($teachers[$teacher]))staffFail('登録済みの担当講師を選択してください。',400);
 $fromIndex=array_search($anchor['時間番号'],$slots,true);if($fromIndex===false)staffFail('移動元の時間番号を確認してください。',409);$delta=array_search($slot,$slots,true)-$fromIndex;
 $minute=function($v){if(!preg_match('/^(\d{2}):(\d{2})$/D',$v,$m)||(int)$m[1]>23||(int)$m[2]>59)staffFail('授業の開始・終了時刻を確認してください。',409);return (int)$m[1]*60+(int)$m[2];};
-$moved=[];$nextKeys=[];$previousEnd=null;foreach($members as $index=>$r){
+$moved=[];$nextKeys=[];$originalIntervals=[];foreach($members as $index=>$r){
  $i=array_search($r['時間番号'],$slots,true);if($i===false||!empty($r['日区分'])||!lgCompatible($members[0],$r))staffFail('連結した授業の内容が変わりました。再読み込みしてください。',409);
  $next=$i+$delta;if($next<0||$next>=count($slots))staffFail('連結した全コマが収まる時間を選んでください。①～⑪の範囲外には移動できません。',400);
  $offset=$minute($starts[$next])-$minute($starts[$i]);$start=$minute(trim($r['開始']??'')?:$starts[$i])+$offset;$end=$minute(trim($r['終了']??'')?:$ends[$i])+$offset;
- if($index===0&&isset($boundaryTimes['startTime']))$start=$minute($boundaryTimes['startTime']);
- if($index===count($members)-1&&isset($boundaryTimes['endTime']))$end=$minute($boundaryTimes['endTime']);
- if($start<0||$end>=1440||$end<=$start)staffFail('移動後の授業時刻が同じ日に収まりません。',400);
- $r=array_replace($r,['日付'=>$date,'時間番号'=>$slots[$next],'担当講師'=>$teacher,'教室'=>$room,'開始'=>sprintf('%02d:%02d',intdiv($start,60),$start%60),'終了'=>sprintf('%02d:%02d',intdiv($end,60),$end%60)]);
- if(($delta!==0||$boundaryTimes)&&$previousEnd!==null&&$previousEnd>$start)staffFail('連結内のコマの時刻が重なっています。開始・終了を確認してください。',400);
- $previousEnd=$end;
+ $originalIntervals[]=[$start,$end];
+ $r=array_replace($r,['日付'=>$date,'時間番号'=>$slots[$next],'担当講師'=>$teacher,'教室'=>$room]);
  if($hasPayrollCategory)$r['給与区分']=$payrollCategory;
  $r=array_replace($r,$metadata);
- $moved[]=$r;$nextKeys[]=policyKey($r);
+ $moved[]=$r;
+}
+// Explicit time fields describe the whole linked lesson. Keep existing inner
+// boundaries whenever possible; if they cannot fit, repartition the requested
+// range instead of rejecting a valid same-day interval. Member IDs, slot numbers,
+// records and the meal-break setting are not changed by this normalization.
+$intervals=$originalIntervals;$n=count($intervals);
+if($boundaryTimes){
+ if(isset($boundaryTimes['startTime']))$intervals[0][0]=$minute($boundaryTimes['startTime']);
+ if(isset($boundaryTimes['endTime']))$intervals[$n-1][1]=$minute($boundaryTimes['endTime']);
+ $first=$intervals[0][0];$last=$intervals[$n-1][1];$span=$last-$first;
+ if($first<0||$last>=1440||$span<$n)staffFail('連結全体の開始・終了を確認してください。終了は開始より後、各コマに1分以上必要です。',400);
+ $needsReflow=false;$prev=null;
+ foreach($intervals as [$a,$b]){if($a<0||$b>=1440||$a>=$b||($prev!==null&&$prev>$a))$needsReflow=true;$prev=$b;}
+ if($needsReflow){
+  $durations=[];$gaps=[];foreach($originalIntervals as $i=>[$a,$b]){$durations[]=max(1,$b-$a);if($i<$n-1)$gaps[]=max(0,$originalIntervals[$i+1][0]-$b);}
+  // Preserve existing breaks if they fit; shorten them only when the range
+  // is too short. Distribute remaining teaching minutes by original lengths.
+  $gapSum=array_sum($gaps);$gapBudget=min($gapSum,$span-$n);$extra=$span-$gapBudget-$n;$weight=array_sum($durations);
+  $cursor=$first;$gapPrefix=0;$durationPrefix=0;$intervals=[];
+  foreach($durations as $i=>$duration){
+   $nextPrefix=$durationPrefix+$duration;
+   $length=1+intdiv($extra*$nextPrefix,$weight)-intdiv($extra*$durationPrefix,$weight);
+   $intervals[]=[$cursor,$cursor+$length];$cursor+=$length;$durationPrefix=$nextPrefix;
+   if($i<$n-1&&$gapSum>0){$nextGap=$gapPrefix+$gaps[$i];$cursor+=intdiv($gapBudget*$nextGap,$gapSum)-intdiv($gapBudget*$gapPrefix,$gapSum);$gapPrefix=$nextGap;}
+  }
+ }
+}
+$previousEnd=null;
+foreach($intervals as $i=>[$start,$end]){
+ if($start<0||$end>=1440||$end<=$start)staffFail('移動後の授業時刻が同じ日に収まりません。',400);
+ if(($delta!==0||$boundaryTimes)&&$previousEnd!==null&&$previousEnd>$start)staffFail('連結内のコマの時刻が重なっています。開始・終了を確認してください。',400);
+ $moved[$i]['開始']=sprintf('%02d:%02d',intdiv($start,60),$start%60);$moved[$i]['終了']=sprintf('%02d:%02d',intdiv($end,60),$end%60);
+ $nextKeys[]=policyKey($moved[$i]);$previousEnd=$end;
 }
 $version=hash('sha256',json_encode([$g,$members],JSON_UNESCAPED_UNICODE));
 if($method==='GET'){

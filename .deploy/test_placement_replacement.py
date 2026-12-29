@@ -188,7 +188,7 @@ class PlacementTests(unittest.TestCase):
         p=dict(query,version=plan['version'],requestId=secrets.token_hex(16),className='変更クラス',
                lessonType='補習',subject='数学',startTime='16:55',endTime='18:25')
         before=self.snapshot()
-        for update in [dict(startTime='17:45'),dict(endTime='18:99'),dict(className='A|B'),dict(lessonType='')]:
+        for update in [dict(startTime='18:25'),dict(endTime='18:99'),dict(className='A|B'),dict(lessonType='')]:
             code,j=self.post('lesson_group_move_api.php',{**p,**update})
             self.assertEqual(code,400,j);self.assertEqual(before,self.snapshot())
         code,j=self.post('lesson_group_move_api.php',p)
@@ -206,6 +206,47 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(self.read('student_attachments.json')[0]['key'],new_key)
         before=self.snapshot();code,replay=self.post('lesson_group_move_api.php',p)
         self.assertEqual(code,200,replay);self.assertTrue(replay['replayed']);self.assertEqual(before,self.snapshot())
+
+    def test_linked_boundary_reflows_same_day_instead_of_rejecting(self):
+        group,rows=self.prepare_group(False)
+        original=self.read('lesson_records.json')
+        key=f.key(rows[0])
+        self.write('class_state.json',{key:{'attendance':{'検証':'出席'}}})
+        self.write('student_attachments.json',[{'key':key,'id':'fixture-file'}])
+        query=dict(sourceKey=rows[0]['_sourceKey'],date=rows[0]['日付'],slot='⑤',room=rows[0]['教室'])
+        code,plan=self.request('lesson_group_move_api.php?'+urllib.parse.urlencode(query));self.assertEqual(code,200,plan)
+        p=dict(query,version=plan['version'],requestId=secrets.token_hex(16),startTime='17:40',endTime='18:40')
+        code,j=self.post('lesson_group_move_api.php',p);self.assertEqual(code,200,j)
+        self.assertEqual((j['group']['start'],j['group']['end'],j['group']['slots']),('17:40','18:40','⑤⑥'))
+        changed=self.read('edited_lessons.json')
+        self.assertEqual([(changed[r['_sourceKey']]['開始'],changed[r['_sourceKey']]['終了']) for r in rows],[('17:40','18:05'),('18:15','18:40')])
+        self.assertEqual(j['group']['sources'],group['sources'])
+        self.assertEqual(self.read('lesson_records.json')[group['key']]['memo'],original[group['key']]['memo'])
+        self.assertEqual(self.read('class_state.json')[key]['attendance'],{'検証':'出席'})
+        self.assertEqual(self.read('student_attachments.json')[0]['key'],key)
+        after=self.snapshot();code,j=self.post('lesson_group_move_api.php',p);self.assertEqual(code,200,j);self.assertTrue(j['replayed']);self.assertEqual(after,self.snapshot())
+
+    def test_reflow_checks_actual_time_conflict_and_allows_keep_after_warning(self):
+        group,rows=self.prepare_group(False)
+        blocker={**f.row(6),'_追加ID':'late','クラス':'別の授業','開始':'18:30','終了':'19:10'}
+        self.write('added_lessons.json',rows+[blocker])
+        query=dict(sourceKey=rows[0]['_sourceKey'],date=rows[0]['日付'],slot='⑤',room=rows[0]['教室'])
+        code,plan=self.request('lesson_group_move_api.php?'+urllib.parse.urlencode(query));self.assertEqual(code,200,plan)
+        p=dict(query,version=plan['version'],requestId=secrets.token_hex(16),startTime='17:40',endTime='18:40')
+        before=self.snapshot();code,j=self.post('lesson_group_move_api.php',p);self.assertEqual(code,409,j);self.assertTrue(j['placementConflict']);self.assertIn('別の授業',j['error']);self.assertEqual(before,self.snapshot())
+        code,j=self.post('lesson_group_move_api.php',dict(p,keepPlacement=j['overlapToken']));self.assertEqual(code,200,j)
+        self.assertEqual((j['group']['start'],j['group']['end']),('17:40','18:40'))
+        self.assertNotIn('ADD:late',self.read('edited_lessons.json'))
+
+    def test_short_valid_linked_range_preserves_every_member(self):
+        group,rows=self.prepare_group(False)
+        query=dict(sourceKey=rows[0]['_sourceKey'],date=rows[0]['日付'],slot='⑤',room=rows[0]['教室'])
+        code,plan=self.request('lesson_group_move_api.php?'+urllib.parse.urlencode(query));self.assertEqual(code,200,plan)
+        p=dict(query,version=plan['version'],requestId=secrets.token_hex(16),startTime='18:00',endTime='18:01')
+        before=self.snapshot();code,j=self.post('lesson_group_move_api.php',p);self.assertEqual(code,400,j);self.assertEqual(before,self.snapshot())
+        code,j=self.post('lesson_group_move_api.php',dict(p,endTime='18:02'));self.assertEqual(code,200,j)
+        changed=self.read('edited_lessons.json')
+        self.assertEqual([(changed[r['_sourceKey']]['開始'],changed[r['_sourceKey']]['終了']) for r in rows],[('18:00','18:01'),('18:01','18:02')])
 
     def test_group_move_ignores_old_slot_label_when_times_only_touch(self):
         group,rows=self.prepare_group(False)

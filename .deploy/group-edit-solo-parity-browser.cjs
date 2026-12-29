@@ -40,7 +40,7 @@ const {boundary}=require('./homework-detail-browser.cjs');
    await p.getByText('授業を変更しました。',{exact:true}).waitFor();
    assert.equal(posts.length,1);assert.equal(posts[0].className,'変更クラス');assert.equal(posts[0].subject,'数学');
    assert.equal(posts[0].lessonType,'補習');assert.equal(posts[0].endTime,'15:05');
-   assert.equal(posts[0].startTime,undefined);assert.match(p.url(),/lesson_group\.html/);
+   assert.equal(posts[0].startTime,'13:30');assert.match(p.url(),/lesson_group\.html/);
    console.log('PASS '+width+' px: same top edit entry, linked form and in-place save');
   }finally{await c.close();}
  }}finally{await browser.close();}
