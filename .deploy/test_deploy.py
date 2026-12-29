@@ -74,6 +74,62 @@ class SafetyTests(unittest.TestCase):
         self.assertNotIn('PATH=', command)
         self.assertIn('exit 127', command)
 
+    def test_verified_session_reuses_one_connection_and_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            key=Path(temp)/'key'; key.touch()
+            known=Path(temp)/'known'; known.touch()
+            env={'SSH_HOST':deploy.EXPECTED_HOST,'SSH_USER':deploy.EXPECTED_USER,
+                 'SSH_KEY_FILE':str(key),'SSH_KNOWN_HOSTS_FILE':str(known)}
+            with patch.dict(os.environ,env), patch.object(deploy,'run') as start, \
+                    patch.object(deploy,'probe',return_value={}) as probe, \
+                    patch.object(deploy.subprocess,'run') as close:
+                with deploy.verified_ssh_session({'files':{}}):
+                    args=deploy.ssh_command()
+                    self.assertIn('StrictHostKeyChecking=yes',args)
+                    self.assertIn('ControlMaster=no',args)
+                    self.assertIn('ProxyCommand=false',args)
+                    self.assertEqual(args[args.index('-S')+1],deploy._CONTROL_SOCKET)
+                    self.assertEqual(deploy.ssh_command(),args)
+                    self.assertIn('ProxyCommand=false',deploy.rsync_args(Path('.'),True)[-3])
+                self.assertIsNone(deploy._CONTROL_SOCKET)
+                start.assert_called_once()
+                self.assertIn('-M',start.call_args.args[0])
+                probe.assert_called_once()
+                close.assert_called_once()
+                self.assertIn('exit',close.call_args.args[0])
+
+    def test_verified_session_reselects_only_before_transfer(self):
+        wrong=RuntimeError('Destination must be the existing real application directory')
+        with patch.object(deploy,'ssh_command',return_value=['ssh']), \
+                patch.object(deploy,'run') as start, \
+                patch.object(deploy,'probe',side_effect=[wrong,{}]), \
+                patch.object(deploy.subprocess,'run') as close:
+            with deploy.verified_ssh_session({'files':{}}):
+                self.assertTrue(deploy._CONTROL_SOCKET.endswith('s1'))
+                self.assertEqual(start.call_count,2)
+                self.assertEqual(close.call_count,1)
+            self.assertEqual(close.call_count,2)
+        with patch.object(deploy,'ssh_command',return_value=['ssh']), \
+                patch.object(deploy,'run') as start, \
+                patch.object(deploy,'probe',side_effect=RuntimeError('unexpected checksum issue')), \
+                patch.object(deploy.subprocess,'run'):
+            with self.assertRaisesRegex(RuntimeError,'checksum'):
+                with deploy.verified_ssh_session({'files':{}}):
+                    self.fail('must not start any transfer')
+            start.assert_called_once()
+
+    def test_verified_session_does_not_reconnect_after_yield(self):
+        with patch.object(deploy,'ssh_command',return_value=['ssh']), \
+                patch.object(deploy,'run') as start, \
+                patch.object(deploy,'probe',return_value={}), \
+                patch.object(deploy.subprocess,'run') as close:
+            with self.assertRaisesRegex(RuntimeError,'lost connection'):
+                with deploy.verified_ssh_session({'files':{}}):
+                    raise RuntimeError('lost connection')
+            start.assert_called_once()
+            close.assert_called_once()
+            self.assertIsNone(deploy._CONTROL_SOCKET)
+
     def test_target(self):
         self.assertEqual(deploy.load_config()['APP_NAME'], 'timetable')
 

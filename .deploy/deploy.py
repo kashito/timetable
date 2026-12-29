@@ -4,6 +4,7 @@ Build only Git blobs, preview with actual rsync --dry-run, and gate every write.
 Default command is preview. Local reports/payloads must live outside the repo.
 """
 import argparse
+from contextlib import contextmanager
 import fnmatch
 import hashlib
 import io
@@ -16,6 +17,7 @@ import shlex
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import uuid
 
@@ -26,6 +28,7 @@ REPO = HERE.parent
 EXPECTED_ROOT = '/home/users/0/lolipop.jp-dp30304343/web/2026summer'
 EXPECTED_HOST = 'ssh.lolipop.jp'
 EXPECTED_USER = 'lolipop.jp-dp30304343'
+_CONTROL_SOCKET = None
 REMOTE_PYTHON = ('if [ -x /usr/local/bin/python3 ]; then exec /usr/local/bin/python3 -; '
                  'elif [ -x /usr/bin/python3 ]; then exec /usr/bin/python3 -; '
                  'else echo "python3 unavailable" >&2; exit 127; fi')
@@ -198,10 +201,52 @@ def ssh_command():
     key = Path(os.environ.get('SSH_KEY_FILE', ''))
     known = Path(os.environ.get('SSH_KNOWN_HOSTS_FILE', ''))
     require(key.is_file() and known.is_file(), 'SSH key and pinned known_hosts files are required')
-    return [os.environ.get('SSH_BIN', 'ssh'), '-p', '2222', '-i', key.as_posix(),
+    args = [os.environ.get('SSH_BIN', 'ssh'), '-p', '2222', '-i', key.as_posix(),
             '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes',
             '-o', 'UserKnownHostsFile=' + known.as_posix(), '-o', 'ConnectTimeout=20',
             '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4']
+    if _CONTROL_SOCKET is not None:
+        # No fallback to a new SSH connection: a missing/dropped control socket
+        # must stop the operation rather than select another hosting backend.
+        args += ['-S', _CONTROL_SOCKET, '-o', 'ControlMaster=no', '-o', 'ProxyCommand=false']
+    return args
+
+
+@contextmanager
+def verified_ssh_session(manifest):
+    # Lolipop's shared SSH endpoint can select different runtime backends.
+    # Use one authenticated, host-key-verified connection for all probes,
+    # rsync comparisons, staging, application, and rollback within this command.
+    # The full independent file/hash checks are still mandatory.
+    global _CONTROL_SOCKET
+    require(_CONTROL_SOCKET is None, 'Nested SSH session prohibited')
+    target = EXPECTED_USER + '@' + EXPECTED_HOST
+    with tempfile.TemporaryDirectory(prefix='timetable-ssh-') as directory:
+        for attempt in range(3):
+            socket = str(Path(directory) / ('s' + str(attempt)))
+            base = ssh_command()
+            run(base + ['-M', '-N', '-f', '-S', socket, '-o', 'ControlPersist=no', target], timeout=30)
+            _CONTROL_SOCKET = socket
+            try:
+                try:
+                    probe(manifest)
+                except RuntimeError as error:
+                    # Only reselect an unsuitable backend before any production
+                    # transfer. Other failures still halt immediately.
+                    unavailable = ('python3 unavailable' in str(error) or
+                                   'Destination must be the existing real application directory' in str(error))
+                    if unavailable and attempt < 2:
+                        continue
+                    raise
+                yield
+                return
+            finally:
+                _CONTROL_SOCKET = None
+                try:
+                    subprocess.run(base + ['-S', socket, '-O', 'exit', target],
+                                   capture_output=True, timeout=10)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
 
 
 def run_remote_python(source, timeout=300):
@@ -214,7 +259,7 @@ def run_remote_python(source, timeout=300):
             return result.stdout
         stderr = result.stderr.decode('utf-8', errors='replace')
         retryable = result.returncode == 127 and 'python3 unavailable' in stderr
-        if retryable and attempt < 2:
+        if retryable and attempt < 2 and _CONTROL_SOCKET is None:
             time.sleep(attempt + 1)
             continue
         raise RuntimeError('Command failed: ssh\n' + stderr[:3000])
@@ -377,9 +422,16 @@ def main():
     if args.command == 'build':
         build(output, args.ref)
     elif args.command == 'preview':
-        preview(output)
+        manifest = validate_payload(output)
+        with verified_ssh_session(manifest):
+            preview(output)
     elif args.command == 'deploy':
-        deploy(output, args.confirm_commit)
+        # Retain the exact-commit and enablement checks before opening SSH.
+        require(os.environ.get('LOLIPOP_DEPLOY_ENABLED') == 'true', 'Production deployment is disabled')
+        manifest = validate_payload(output)
+        require(args.confirm_commit == manifest['commit'], 'Exact commit confirmation is required')
+        with verified_ssh_session(manifest):
+            deploy(output, args.confirm_commit)
     else:
         require(re.fullmatch(r'[0-9a-f]{12}-[0-9a-f]{32}', args.transaction), 'Transaction ID required')
         result = remote_transaction({'action': args.command, 'run_id': args.transaction})
